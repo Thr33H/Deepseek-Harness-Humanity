@@ -55,6 +55,7 @@ import {
   readState,
   saveNotes,
   saveState,
+  updateState,
   type EvolutionStateDoc,
   type WakeRhythm,
 } from './state.js'
@@ -1207,8 +1208,30 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     after.lastTurnTools = runtime.roomToolUses
     runtime.roomToolUses = 0
     const gap = settlement.gapSeconds
+    /**
+     * 把这一次醒来的账写进去。
+     *
+     * 为什么只覆盖"属于这次醒来"的字段、而不是整份写回：`after` 是几行之前那份快照，
+     * 这中间排程那边可能刚补过 `taskId`、心跳可能刚记过 `collectAt`。
+     * 整份写回等于拿旧快照把别人的改动抹掉（真机 2026-11-28：她的账被排程盖掉，
+     * 于是"今天还没醒过"，永远不累、不睡、不收账）。
+     */
+    const applySettle = (nextAt: string) => (current: EvolutionStateDoc): EvolutionStateDoc => ({
+      ...current,
+      dayKey: after.dayKey,
+      dayCount: after.dayCount,
+      lastWakeAt: after.lastWakeAt,
+      energy: after.energy,
+      energyAt: after.energyAt,
+      sleepingSince: after.sleepingSince,
+      capabilities: after.capabilities,
+      lastTurnTools: after.lastTurnTools,
+      nextAt,
+      lastError: '',
+      lastAttemptAt: at,
+    })
     if (gap === undefined) {
-      await saveState(documents, { ...after, nextAt: '', lastError: '', lastAttemptAt: at })
+      await updateState(documents, applySettle(''))
       log.info('她醒了一次；次数上限是 0（不许自己醒），不再排下一次')
       return
     }
@@ -1223,12 +1246,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     await close.markNoticed(documents, close.unnoticedDiary(documents), at)
     // 这一轮的"上次"已经用掉了：她马上会产出新的。
     runtime.lastSaid.delete(after.roomSessionId)
-    await saveState(documents, {
-      ...after,
-      nextAt,
-      lastError: '',
-      lastAttemptAt: at,
-    })
+    await updateState(documents, applySettle(nextAt))
     const sleeping = after.sleepingSince === '' ? '' : `（睡到 ${nextAt}）`
     void section.refresh()
     log.info(`她醒了一次（今天第 ${after.dayCount} 次，精力 ${Math.round(after.energy)}）；下一次 ${nextAt}${sleeping}`)
@@ -1571,11 +1589,15 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       /**
        * 投出去之后先记一个"下一次"：她这一轮跑完会由 `onWake` 重排；
        * 万一那一轮没跑起来（模型挂了、被取消），也不至于从此不再醒。
+       *
+       * ⚠️ 必须走 `updateState`（队列内现读现写）：这里是"投递之后的补记"，
+       * 而她那一轮的记账（`lastWakeAt` / 今天第几次）随时可能落在同一时刻 ——
+       * 拿旧快照整份写回就会把她的账抹掉（真机 2026-11-28），她于是"今天还没醒过"、
+       * 永远不会累、不会睡、不会收账。
        */
-      const gap = gapSeconds(readState(documents), at)
-      await saveState(documents, {
-        ...readState(documents),
-        nextAt: gap === undefined ? '' : new Date(Date.parse(at) + gap * 1000).toISOString(),
+      await updateState(documents, (current) => {
+        const gap = gapSeconds(current, at)
+        return { ...current, nextAt: gap === undefined ? '' : new Date(Date.parse(at) + gap * 1000).toISOString() }
       })
       log.info('到点了：跑"她自己的时间"那张卡片（她那边是空闲的）')
     } catch (error) {

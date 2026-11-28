@@ -253,7 +253,47 @@ export function readState(documents: DocumentStore | undefined): EvolutionStateD
  */
 export async function saveState(documents: DocumentStore | undefined, state: EvolutionStateDoc): Promise<void> {
   if (documents === undefined) return
-  await documents.write(EVOLUTION_DOC_KEY, state)
+  await enqueueWrite(documents, () => documents.write(EVOLUTION_DOC_KEY, state))
+}
+
+/**
+ * 串行化的"读 → 改 → 整份写回"。
+ *
+ * 为什么必须有它：状态是**整份**写回的，而写之前常常有 await（投递要等她那一轮起来、
+ * 收账要先 flush 用量）。两个写者各自读了一份快照，谁后写谁就把对方的改动抹掉 ——
+ * 真机 2026-11-28 抓到的正是这一条：醒来记账（`lastWakeAt` / 今天第几次）被排程那边
+ * 的旧快照盖掉，于是她"今天还没醒过"，永远不会累、不会睡、也就不会收账。
+ * @param documents - 文档表句柄；未就绪时什么也不做。
+ * @param change - 拿到**当前**状态，返回要写回的状态（返回新对象，别原地改）。
+ */
+export async function updateState(
+  documents: DocumentStore | undefined,
+  change: (current: EvolutionStateDoc) => EvolutionStateDoc,
+): Promise<void> {
+  if (documents === undefined) return
+  await enqueueWrite(documents, async () => {
+    await documents.write(EVOLUTION_DOC_KEY, change(readState(documents)))
+  })
+}
+
+/**
+ * 写队列：同一个进程里所有状态写按顺序落盘，不会交错。
+ *
+ * 队列本身不保证"读到的是最新的"——那要由调用方用 {@link updateState} 在队列内部读。
+ * 它保证的是：两次写不会同时进行，后一次读得到前一次的结果。
+ */
+let writeQueue: Promise<unknown> = Promise.resolve()
+
+/**
+ * 把一次写排进队列。
+ * @param documents - 文档表句柄。
+ * @param run - 真正执行写的那一步。
+ */
+async function enqueueWrite(documents: DocumentStore, run: () => Promise<unknown>): Promise<void> {
+  const task = writeQueue.then(run)
+  // 失败不能卡住后面的写：把队列接到"已解决"上，错误由这一笔的调用方自己处理。
+  writeQueue = task.catch(() => undefined)
+  await task
 }
 
 /**
