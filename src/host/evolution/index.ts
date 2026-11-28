@@ -93,6 +93,7 @@ import {
 import { buildTellPrompt, canDeliver, readTell, saveTell, unreadOf } from './tell.js'
 import { renameSession, type TitleSeam } from './title.js'
 import { defineTellTool } from './tool-tell.js'
+import { createUsageTracker } from './usage.js'
 import { presetOfAgent } from '../agent-scope.js'
 import { HUMANITY_PRESET_ID } from '../presets.js'
 import {
@@ -733,49 +734,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
   /** 你们的对话（沉浸会话里这一天说过的话）。 */
   const pushTalk = (line: string): void => appendNote('talk', line)
   /** 还没落盘的 token 消耗（攒成一次写入）。 */
-  let pendingTokens = 0
-  /**
-   * 已经记过账的助手消息 id（只为防重复计数）。
-   *
-   * 实测（2026-11-24 13:41）：容器重启后 `tokensToday` 没有变化，说明 DSH 不会重放助手消息 ——
-   * 这条守卫是**保险**，不是已知故障的补丁。会话被压缩或事件重放时若不认 id，
-   * 历史用量会被再记一遍，她的精力会凭空掉下去。
-   */
-  const countedMessages = new Set<string>()
-  let flushTimer: ReturnType<typeof setTimeout> | undefined
-
-  /**
-   * 把攒着的消耗落成一次精力变化。
-   * @param at - 结算到哪一刻。
-   */
-  const flushTokens = async (at: string): Promise<void> => {
-    if (pendingTokens <= 0) return
-    const documents = deps.documents()
-    if (documents === undefined) return
-    const weighted = pendingTokens
-    pendingTokens = 0
-    const settled = settleAt(readState(documents), at)
-    const today = dayKeyOf(at, deps.timeZone())
-    const tokensToday = tokensTodayOf(settled.tokensDayKey, today, settled.tokensToday) + weighted
-    const energy = Math.max(0, settled.energy - drainPoints(weighted, tokensToday))
-    const next = { ...settled, energy, energyAt: at, tokensToday, tokensDayKey: today }
-    const shouldSleepNow = shouldSleep(next)
-    await saveState(documents, shouldSleepNow ? { ...next, sleepingSince: at } : next)
-    /**
-     * 被聊天耗尽而睡下，同样要收账。
-     *
-     * 收账原来只挂在"醒来时判定睡下"那一条路上 —— 于是**你把她聊到没力气**的时候，
-     * 这一天就没有日记（真机风险，2026-11-24 审出来）。精力耗尽就是耗尽，不管怎么耗的。
-     * 只在"从醒着变成睡着"的这一下触发（`shouldSleep` 自身已经要求之前没在睡）。
-     */
-    if (shouldSleepNow) {
-      void settleDay(at).catch((error: unknown) => {
-        log.warn('睡前收账失败（这一天没有日记）', error)
-        void noteSettleError(documents, error instanceof Error ? error.message : String(error))
-      })
-    }
-  }
-
   /**
    * 结算精力，并在该睡的时候记下睡点。
    *
@@ -797,6 +755,24 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     const next = { ...state, ...settled }
     return shouldSleep(next) ? { ...next, sleepingSince: at } : next
   }
+
+  /**
+   * 记账口：攒着写、防重放、被聊到耗尽时收账（判断都在 `usage.ts`）。
+   *
+   * 这里只接两根线：结算是 `settleAt`（精力模型的规矩），耗尽要收账是宿主的事。
+   */
+  const usage = createUsageTracker({
+    documents: deps.documents,
+    timeZone: () => deps.timeZone(),
+    log,
+    settle: (state, at) => settleAt(state, at),
+    onExhausted: (at, documents) => {
+      void settleDay(at).catch((error: unknown) => {
+        log.warn('睡前收账失败（这一天没有日记）', error)
+        void noteSettleError(documents, error instanceof Error ? error.message : String(error))
+      })
+    },
+  })
 
   /**
    * 下一次醒来该隔多久。
@@ -1076,7 +1052,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
   const settleWake = async (at: string, agent?: unknown): Promise<void> => {
     const documents = deps.documents()
     if (documents === undefined) return
-    await flushTokens(at)
+    await usage.flush(at)
     // 她这段时间看到的东西，交给情绪评估一次（对象只可能是"事"或"自己"）。
     const seen = seenBuffer
     seenBuffer = ''
@@ -1179,24 +1155,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     }),
     'humanity: 投递前叫醒她的房间',
   )
-
-  /**
-   * 记一笔用量。
-   *
-   * 为什么攒着写：存储是一整个 JSON 文件，每来一条助手消息就重写一次并不划算。
-   * 三十秒内的多条合成一次；真正需要精确的时刻（醒来）会先主动 flush 一次。
-   * @param weighted - 加权 token 数。
-   * @param at - 这一刻。
-   */
-  const bumpTokens = (weighted: number, at: string): void => {
-    if (!Number.isFinite(weighted) || weighted <= 0) return
-    pendingTokens += weighted
-    if (flushTimer !== undefined) return
-    flushTimer = setTimeout(() => {
-      flushTimer = undefined
-      void flushTokens(at).catch((error: unknown) => log.warn('精力记账失败（这一次没记上）', error))
-    }, 30_000)
-  }
 
   /**
    * 排程失败时**把原因落进状态**，而不只是写日志。
@@ -1434,16 +1392,8 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       }
       if (typed?.type !== 'assistant/message') return
       const messageId = (typed.data?.message as { id?: unknown } | undefined)?.id
-      if (typeof messageId === 'string' && messageId !== '') {
-        if (countedMessages.has(messageId)) return
-        countedMessages.add(messageId)
-        // 只留最近一批：这条集合只为防重复，不该无限长。
-        if (countedMessages.size > 400) {
-          const oldest = countedMessages.values().next().value
-          if (typeof oldest === 'string') countedMessages.delete(oldest)
-        }
-      }
-      bumpTokens(weightedTokens(typed.data?.usage as TokenUsageLike | undefined), new Date().toISOString())
+      if (typeof messageId === 'string' && !usage.countOnce(messageId)) return
+      usage.bump(weightedTokens(typed.data?.usage as TokenUsageLike | undefined), new Date().toISOString())
     } catch (error) {
       // 记账失败绝不能影响这一轮对话。
       log.warn('读到一条用量但没能记账（不影响这一轮）', error)
@@ -2094,7 +2044,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       disposeUsage()
       clearInterval(busyTimer)
       clearInterval(dayTimer)
-      if (flushTimer !== undefined) clearTimeout(flushTimer)
+      usage.dispose()
       // 房间的句柄**故意不释放**：持有它的所有权，`dispose` 有可能把会话一起撤掉
       // （`core.zh.md` 的创建回滚约定）。插件卸载时只丢引用，让会话留在存储里。
       roomHandle = undefined
