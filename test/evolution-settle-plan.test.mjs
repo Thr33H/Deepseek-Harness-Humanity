@@ -195,9 +195,19 @@ test('材料本子：什么都没存过时读成空本子（不炸）', () => {
   assert.equal(isEmptyNotes(readNotes(undefined)), true)
 })
 
-test('她没写的那一天：跨天之后要翻篇，不能一直等（否则提醒每 5 分钟响一次）', () => {
-  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-26', harvested: false }), 'wait')
-  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-27', harvested: false }), 'close')
-  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-27', harvested: true }), 'harvested')
-  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-26', harvested: true }), 'harvested')
+test('她没写的那一天：提醒投出去过、跨天之后要翻篇（否则提醒每 5 分钟响一次）', () => {
+  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-26', harvested: false, delivered: false }), 'wait')
+  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-27', harvested: false, delivered: true }), 'close')
+  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-27', harvested: true, delivered: true }), 'harvested')
+  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-26', harvested: true, delivered: false }), 'harvested')
+})
+
+test('2026-11-28 真机 bug：跨半夜收账（settling 是昨天）而提醒还没投出去 —— 不许翻篇', () => {
+  // 那天刚写完材料、卡片刚建好，提醒由心跳在她空闲时补投（≤60 秒）。
+  // 这时候判"翻篇"= 删掉卡片、她永远收不到「写吧」，那一天白白没了。
+  assert.equal(decideSettling({ settling: '2026-11-27', today: '2026-11-28', harvested: false, delivered: false }), 'wait')
+  // 投出去过之后，跨天按老规矩翻篇。
+  assert.equal(decideSettling({ settling: '2026-11-27', today: '2026-11-28', harvested: false, delivered: true }), 'close')
+  // 久到明显不正常（房间没了 / 卡片建不起来）：认输翻篇，别把日子卡死。
+  assert.equal(decideSettling({ settling: '2026-11-24', today: '2026-11-28', harvested: false, delivered: false }), 'close')
 })

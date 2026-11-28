@@ -58,14 +58,53 @@ export type SettlePlan =
 export type SettlingStep = 'harvested' | 'wait' | 'close'
 
 /**
+ * 没投出去过的收账，最多再等几天。
+ *
+ * 为什么要上限：投递靠心跳（她空闲时补），可如果房间没了、卡片建不起来，这条路就永远不通。
+ * 没有上限的话，她会一直"正在等你交日记"——不再排下一次醒来、也不再收下一天，日子卡死在这一天。
+ */
+const STALE_DAYS = 2
+
+/**
+ * 两个 `YYYY-MM-DD` 之间差几天（按 UTC 解析；任一个解析不出来就当作"太久"）。
+ * @param from - 较早的那天。
+ * @param to - 较晚的那天。
+ * @returns 天数差；解析失败时返回 `Infinity`。
+ */
+function daysBetween(from: string, to: string): number {
+  const a = Date.parse(`${from}T00:00:00.000Z`)
+  const b = Date.parse(`${to}T00:00:00.000Z`)
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return Number.POSITIVE_INFINITY
+  return Math.round((b - a) / 86_400_000)
+}
+
+/**
  * 判一次"等她写"的下一步。
- * @param input - 等的是哪一天、今天是哪一天、她写好了没有。
+ * @param input - 等的是哪一天、今天是哪一天、她写好了没有、**提醒投出去了没有**。
  * @returns 下一步（见 `SettlingStep`）。
  */
-export function decideSettling(input: { settling: string; today: string; harvested: boolean }): SettlingStep {
+export function decideSettling(input: {
+  settling: string
+  today: string
+  harvested: boolean
+  /**
+   * 那条「该写日记了」真的投到她面前过没有（`collectAt` 有值 = 投过）。
+   *
+   * 为什么必须参与判定（2026-11-28 真机抓到的 bug）：跨半夜收账会把 `settling` 写成**昨天**，
+   * 而旧规则只看"不是今天 ⇒ 翻篇"，于是收账刚写完材料、提醒还没投出去就被判死 ——
+   * 卡片被删、她永远收不到那句话，那一天就白白没了。
+   */
+  delivered: boolean
+}): SettlingStep {
   if (input.harvested) return 'harvested'
-  if (input.settling !== input.today) return 'close'
-  return 'wait'
+  if (input.settling === input.today) return 'wait'
+  // 提醒真的送到过她面前：那一天已经过去，翻篇。
+  if (input.delivered) return 'close'
+  /**
+   * 一次都没投出去：**继续等**，让心跳在她空闲时补投。
+   * 只有久到明显不正常（房间没了、卡片建不起来）才认输翻篇。
+   */
+  return daysBetween(input.settling, input.today) > STALE_DAYS ? 'close' : 'wait'
 }
 
 /** 把一个时刻写成"11-25 10:17"（按她的时区；写不出来时退回原文）。 */

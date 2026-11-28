@@ -948,7 +948,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       if (state.settling !== '') {
         const harvested = await close.harvestDiary(documents, state.settling)
         const today = dayKeyOf(now, deps.timeZone())
-        const step = decideSettling({ settling: state.settling, today, harvested })
+        const step = decideSettling({ settling: state.settling, today, harvested, delivered: state.collectAt !== '' })
         if (step === 'harvested') {
           // 收进来了：往下走，按正常节奏排明天的。
           state = readState(documents)
@@ -1642,7 +1642,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      * 那一天就会被吊到那时候 —— 而"翻篇"是墙钟的事，到点就该办。
      */
     const state = readState(documents)
-    if (state.settling !== '' && decideSettling({ settling: state.settling, today, harvested: false }) === 'close') {
+    if (state.settling !== '' && decideSettling({ settling: state.settling, today, harvested: false, delivered: state.collectAt !== '' }) === 'close') {
       void close.closeUnwrittenDay(documents, state.settling, now).catch((error: unknown) => {
         log.warn(`翻篇失败（${state.settling}）`, error)
       })
