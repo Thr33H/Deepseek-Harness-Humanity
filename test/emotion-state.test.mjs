@@ -267,76 +267,22 @@ test('主导情绪是强度最高的那条（并列时保留先出现的）', ()
 })
 
 /* ───────────────────────────── 精力 ─────────────────────────────
- * 用**本地时间**构造时刻再转 ISO：这样"8 点到 20 点"在任何时区下都是同一段本地时间，
- * 断言不会随运行机器的时区漂（"清晨恢复"按本地 6 点算，这是产品语义）。 */
+ * 精力只有一个来源：自进化模块（按 token + 睡眠曲线）。情绪这边不再自己算 ——
+ * 没有来源就当作满格，绝不编一具"会自己累"的身体（2026-11-28 对方裁决）。 */
 
-/** 本地时间 → ISO（测试里所有精力用例都走它，保证与 TZ 无关）。 */
-const localIso = (day, hour, minute = 0) => new Date(2026, 0, day, hour, minute, 0).toISOString()
-
-test('精力：醒着 12 小时不跨清晨，只掉不涨', () => {
-  const state = { ...createInitialEmotionState(T0), energy: 80, settledAt: localIso(1, 8) }
-  const later = settle(state, localIso(1, 20))
-  // 80 - 12 小时 × 3 = 44
-  assert.equal(Math.round(later.energy), 44)
+test('精力：外面没给来源 ⇒ 满格（不自己衰减）', () => {
+  const state = { ...createInitialEmotionState('2026-01-01T08:00:00.000Z'), energy: 30, settledAt: '2026-01-01T08:00:00.000Z' }
+  const later = settle(state, '2026-01-01T20:00:00.000Z')
+  assert.equal(later.energy, 100, '12 小时过去也不该掉 —— 掉与涨都只由自进化决定')
 })
 
-test('精力：跨一次清晨算睡了一觉，睡眠那段不消耗', () => {
-  const state = { ...createInitialEmotionState(T0), energy: 80, settledAt: localIso(1, 8) }
-  const later = settle(state, localIso(2, 8))
-  // 24 小时里睡 7 小时 ⇒ 醒 17 小时扣 51，清晨恢复 60 ⇒ 80 - 51 + 60 = 89
-  assert.equal(Math.round(later.energy), 89)
+test('精力：外面给了就用那一份，并夹在 0–100 之间', () => {
+  const state = createInitialEmotionState('2026-01-01T08:00:00.000Z')
+  assert.equal(settle(state, '2026-01-01T08:05:00.000Z', 42).energy, 42)
+  assert.equal(settle(state, '2026-01-01T08:05:00.000Z', -10).energy, 0)
+  assert.equal(settle(state, '2026-01-01T08:05:00.000Z', 130).energy, 100)
 })
 
-test('精力：久不联系会回满（跨多天时封顶 100，不会溢出）', () => {
-  const state = { ...createInitialEmotionState(T0), energy: 30, settledAt: localIso(1, 8) }
-  const later = settle(state, localIso(9, 8))
-  assert.equal(later.energy, 100)
-})
-
-test('精力：最低 0，不会变成负数', () => {
-  const state = { ...createInitialEmotionState(T0), energy: 5, settledAt: localIso(1, 8) }
-  const later = settle(state, localIso(1, 20))
-  assert.equal(later.energy, 0)
-})
-
-test('精力：时间倒流不结算（与情绪同一条时间单调纪律）', () => {
-  const state = { ...createInitialEmotionState(T0), energy: 55, settledAt: localIso(2, 8) }
-  const earlier = settle(state, localIso(1, 8))
-  assert.equal(earlier, state)
-})
-
-/* ───────────────────── 跨时区结算（2026-11-19 实机抓到的坑） ─────────────────────
- * 现场：同一进程里改 `process.env.TZ` 之后 `Intl` 变了、`Date` 的本地时间却仍是 UTC，
- * 于是"精力按哪个清晨恢复"与"工作台显示哪个时区"对不上。修法是把时区**显式传进结算**，
- * 用 `Intl` 换算墙钟 —— 下面两条就是拿那次的真实时间戳复现的。
- */
-
-test('结算：显式给时区时，"清晨"按那个时区算，与进程时区无关', () => {
-  // 昨晚 22:48（北京时间）睡下、今早 10:53 才说话：中间跨过了北京时间 06:00。
-  const base = {
-    ...createInitialEmotionState('2026-11-18T14:48:32.737Z'),
-    energy: 74,
-    settledAt: '2026-11-18T14:48:32.737Z',
-  }
-  const now = '2026-11-19T02:53:09.824Z'
-  // 北京时区：睡眠 7 小时不消耗 + 恢复 60 ⇒ 74 - 5.08×3 + 60 = 118.8 ⇒ 封顶 100。
-  assert.equal(Math.round(settle(base, now, 'Asia/Shanghai').energy), 100)
-  // UTC：这段里没有跨过 UTC 的 06:00 ⇒ 全程醒着，74 - 12.08×3 ≈ 37.8。
-  assert.equal(Math.round(settle(base, now, 'UTC').energy), 38)
-})
-
-test('结算：时区选项可以是任意 IANA 名（不是只认识东八区）', () => {
-  const base = {
-    ...createInitialEmotionState('2026-11-18T14:48:32.737Z'),
-    energy: 74,
-    settledAt: '2026-11-18T14:48:32.737Z',
-  }
-  const now = '2026-11-19T02:53:09.824Z'
-  // 纽约此刻是 11-18 09:48 → 21:53：这一段**没有**跨过纽约的 06:00，所以不恢复。
-  assert.equal(Math.round(settle(base, now, 'America/New_York').energy), 38)
-  // 基里巴斯（UTC+14）此刻是 11-19 04:48 → 16:53：跨过了当地 06:00，恢复一次。
-  assert.equal(Math.round(settle(base, now, 'Pacific/Kiritimati').energy), 100)
-})
 test('被裁剪掉的情绪不会留在 lastTouched 里（脏 key）', () => {
   // 九条刺激：超过八条上限时最弱的被裁掉，名单必须跟着清。
   // 注意本文件的 `apply` 包装器收的是**数组**（它自己包成 pulse），别再套一层。

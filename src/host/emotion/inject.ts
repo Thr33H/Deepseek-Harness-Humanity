@@ -228,7 +228,7 @@ export function installEmotionInjection(ctx: Context, log: Log, deps: EmotionInj
       if (state === undefined) return decision
 
       const now = new Date()
-      const rendered = renderReminder(settle(state, now.toISOString(), undefined, deps.energy?.()), now)
+      const rendered = renderReminder(settle(state, now.toISOString(), deps.energy?.()), now)
       const messages = Array.isArray(decision.messages) ? [...decision.messages] : []
 
       const crossed = rendered.signature !== lastSignature

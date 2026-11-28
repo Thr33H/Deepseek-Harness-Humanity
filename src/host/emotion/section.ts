@@ -21,7 +21,7 @@ import Schema from '@deepseek-ai/schemastery'
 
 import type { Log } from '../log.js'
 import { fallbackSettings, type SectionSettings } from '../plane-settings.js'
-import { EMOTION_NAMESPACE, ENERGY_INITIAL, WARMTH_BASELINE } from './constants.js'
+import { EMOTION_NAMESPACE, ENERGY_MAX, WARMTH_BASELINE } from './constants.js'
 import type { EmotionView } from './view.js'
 
 /** 命名空间里的文档（= 宿主投影出来的视图 + 一条状态提示）。 */
@@ -71,7 +71,7 @@ export const EmotionDocSchema = Schema.object({
   compositeParts: Schema.array(Schema.string()).default([]),
   perceived: Schema.string().default(''),
   perceivedAt: Schema.string().default(''),
-  energy: Schema.number().default(ENERGY_INITIAL),
+  energy: Schema.number().default(ENERGY_MAX),
   energyLevel: Schema.string().default('fresh'),
   settledAt: Schema.string().default(''),
   updatedAt: Schema.string().default(''),

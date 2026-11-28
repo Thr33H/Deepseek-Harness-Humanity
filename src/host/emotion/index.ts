@@ -51,7 +51,6 @@ export interface EmotionDeps {
    * 改 `process.env.TZ` 之后 `Intl` 跟着变了、`Date` 的本地时间却仍是 UTC，
    * 于是"精力按哪个清晨恢复"和"界面显示哪个时区"对不上。所有影响判断的时间换算都走这里。
    */
-  timeZone?(): string | undefined
   /**
    * 精力（0–100）：由自进化模块按 token 与睡眠算出来的那一份。
    *
@@ -172,7 +171,7 @@ export function installEmotion(
     const current = state
     if (current === undefined || !enabled) return undefined
     // 工作台读到的是"现在"的值：不结算就展示，会永远停在上次结算的那一刻。
-    return viewOf(settle(current, nowIso(), deps.timeZone?.(), deps.energy?.()))
+    return viewOf(settle(current, nowIso(), deps.energy?.()))
   })
 
   /**
@@ -187,7 +186,7 @@ export function installEmotion(
       if (!enabled) return
       const current = ensureLoaded()
       if (current === undefined) return
-      const next = apply(current, input, at, deps.timeZone?.(), deps.energy?.())
+      const next = apply(current, input, at, deps.energy?.())
       // 同一个对象说明没有任何变化（空脉冲）：不写盘、不投影。
       if (next === current) return
       state = next
@@ -218,7 +217,7 @@ export function installEmotion(
       const at = nowIso()
       const pulse = await appraiseOwnExperience(
         llm,
-        { text, state: settle(current, at, deps.timeZone?.(), deps.energy?.()), stance: stance() },
+        { text, state: settle(current, at, deps.energy?.()), stance: stance() },
         { onWarn: (warning) => log.warn(warning) },
       )
       // 没有可用的情绪就当没发生：她看了一段东西而"没什么感觉"是完全正常的结果。
@@ -233,7 +232,7 @@ export function installEmotion(
       if (!enabled) return undefined
       const current = ensureLoaded()
       if (current === undefined) return undefined
-      return settle(current, now ?? nowIso(), deps.timeZone?.(), deps.energy?.())
+      return settle(current, now ?? nowIso(), deps.energy?.())
     },
     pulse: (input, now) => runPulse(input, now),
     echoRecalled: (entries) => {

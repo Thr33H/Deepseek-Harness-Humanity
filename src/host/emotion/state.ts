@@ -18,11 +18,7 @@ import {
   EMOTION_MAX,
   EMOTION_STING_DIRECTION,
   EMOTION_TIERS,
-  ENERGY_DAWN_HOUR,
-  ENERGY_DAWN_RECOVERY,
-  ENERGY_DRAIN_PER_HOUR,
   ENERGY_MAX,
-  ENERGY_SLEEP_HOURS,
   HABITUATION_SLOPE,
   HABITUATION_WINDOW_MINUTES,
   MAX_CHARGES,
@@ -103,106 +99,6 @@ function chargeKey(kind: EmotionKind, target: EmotionTarget): string {
   return `${kind}:${target}`
 }
 
-/**
- * 某一时刻在指定时区里的**墙钟毫秒**（"把本地时间当成 UTC 来读"）。
- *
- * 为什么不直接用 `Date#getHours()`：那读的是**进程的**时区。2026-11-19 实机抓到的现场是 ——
- * 我们在同一个进程里把 `process.env.TZ` 改成了 `Asia/Shanghai`，`Intl` 立刻跟着变（工作台显示
- * 时区已经正确），但 `Date` 的本地时间**仍然是 UTC**：于是精力按 UTC 的"清晨"算，界面却显示
- * 时区没问题 —— 又一次"看起来对、算起来错"。
- *
- * 所以凡是会影响判断的时间换算，一律**显式传时区**、用 `Intl` 拿墙钟，不依赖进程的默认时区。
- * @param epochMs - 时刻（epoch 毫秒）。
- * @param timeZone - IANA 时区名。
- * @returns 该时区墙钟对应的"伪 UTC"毫秒（可直接做加减与取整）。
- */
-function wallClockMs(epochMs: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone,
-    hour12: false,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(new Date(epochMs))
-  const field = (type: string): number => Number(parts.find((part) => part.type === type)?.value ?? '0')
-  // `hour12:false` 在部分 ICU 版本把午夜给成 "24"，折回 0 点（与 `schedule-time.ts` 同一处坑）。
-  return Date.UTC(field('year'), field('month') - 1, field('day'), field('hour') % 24, field('minute'), field('second'))
-}
-
-/**
- * 数一数这段时间里跨过了几次清晨（`ENERGY_DAWN_HOUR` 点）。
- *
- * 为什么按"清晨次数"而不是按"小时数"：人不是匀速回血的机器，睡一觉才是分界线。
- * 累了一整天，跨过那一次清晨就应当明显恢复；而白天连开三小时会只会越开越累。
- *
- * 两种算法：
- * - **给了时区**（生产路径）：在"墙钟时间轴"上数 —— 与进程时区无关，换机器/换容器都一样；
- * - **没给时区**（老调用点/测试）：退回进程本地时间，用 `Date#setDate(+1)` 递增而不是
- *   `+= 86400000`，跨夏令时时后者会漂一小时。
- * @param fromMs - 起点（epoch 毫秒）。
- * @param toMs - 终点（epoch 毫秒）。
- * @param timeZone - 生效时区；省略则用进程时区。
- * @returns 跨过的清晨次数（0 表示这段时间里没睡过）。
- */
-function dawnsBetween(fromMs: number, toMs: number, timeZone?: string): number {
-  if (toMs <= fromMs) return 0
-  const DAY = 86_400_000
-  const dawnOffset = ENERGY_DAWN_HOUR * 3_600_000
-  if (timeZone !== undefined) {
-    const fromWall = wallClockMs(fromMs, timeZone)
-    const toWall = wallClockMs(toMs, timeZone)
-    if (toWall <= fromWall) return 0
-    // 当天的清晨（墙钟时间轴上的 06:00）；不晚于起点就顺延一天。
-    let cursor = Math.floor(fromWall / DAY) * DAY + dawnOffset
-    if (cursor <= fromWall) cursor += DAY
-    let count = 0
-    // 上限保护：万一时间戳被手改成一个荒谬的未来值，不要在这儿转几万圈。
-    while (cursor <= toWall && count < 3_660) {
-      count += 1
-      cursor += DAY
-    }
-    return count
-  }
-  const cursor = new Date(fromMs)
-  cursor.setHours(ENERGY_DAWN_HOUR, 0, 0, 0)
-  if (cursor.getTime() <= fromMs) cursor.setDate(cursor.getDate() + 1)
-  let count = 0
-  // 上限保护同上。
-  while (cursor.getTime() <= toMs && count < 3_660) {
-    count += 1
-    cursor.setDate(cursor.getDate() + 1)
-  }
-  return count
-}
-
-/**
- * 结算精力：醒着消耗、每跨一次清晨恢复。
- *
- * 睡眠那段的消耗要扣掉，否则"睡了一觉"会变成"睡的时候也累"，恢复量被白吃掉。
- * @param energy - 结算前的精力。
- * @param minutes - 经过的分钟数。
- * @param fromMs - 起点（epoch 毫秒）。
- * @param toMs - 终点（epoch 毫秒）。
- * @param timeZone - 生效时区（省略则用进程时区）。
- * @returns 结算后的精力（0–`ENERGY_MAX`）。
- */
-function settleEnergy(
-  energy: number,
-  minutes: number,
-  fromMs: number,
-  toMs: number,
-  timeZone?: string,
-): number {
-  const hours = minutes / 60
-  const dawns = dawnsBetween(fromMs, toMs, timeZone)
-  const sleepHours = Math.min(hours, dawns * ENERGY_SLEEP_HOURS)
-  const awakeHours = Math.max(0, hours - sleepHours)
-  const next = energy - awakeHours * ENERGY_DRAIN_PER_HOUR + dawns * ENERGY_DAWN_RECOVERY
-  return Math.max(0, Math.min(ENERGY_MAX, next))
-}
 
 /**
  * 把状态结算到 `now`：强度按各自半衰期衰减，关系温度向基线回归。
@@ -211,10 +107,9 @@ function settleEnergy(
  * 不做任何计算。宁可少算一次，也不允许"倒着算"把强度算大。
  * @param state - 当前状态。
  * @param now - 要结算到的时刻（ISO 8601）。
- * @param timeZone - 生效时区（决定"清晨"落在几点；省略则用进程时区）。
  * @returns 结算后的新状态（`settledAt` 前移；`updatedAt` 不动 —— 衰减不是变化）。
  */
-function settleOwn(state: EmotionState, now: string, timeZone?: string): EmotionState {
+function settleOwn(state: EmotionState, now: string): EmotionState {
   const from = Date.parse(state.settledAt)
   const to = Date.parse(now)
   /**
@@ -252,7 +147,6 @@ function settleOwn(state: EmotionState, now: string, timeZone?: string): Emotion
       remainingRatio(minutes, SENSITIVITY_HALF_LIFE_MINUTES),
     ),
     warmth,
-    energy: settleEnergy(state.energy, minutes, from, to, timeZone),
     settledAt: now,
   }
 }
@@ -304,20 +198,24 @@ function withinHabituationWindow(charge: EmotionCharge | undefined, now: string)
 /**
  * 结算到 `now`。
  *
+ * ### 精力只有一个来源
+ *
+ * 精力由自进化模块管：按 token 消耗、按睡眠曲线恢复（`evolution/energy.ts`）。
+ * 情绪这边**不再自己算**——曾经有一套"醒着每小时掉、跨清晨回血"的旧算法，
+ * 在自进化关掉时顶上；那等于给同一个量记两本账（"她嘴上喊累、身体还在熬"）。
+ * 2026-11-28 按对方裁决删掉：**没有精力来源就当作满格**，而不是编一个会累的身体。
  * @param state - 当前状态。
  * @param now - 结算到哪一刻。
- * @param timeZone - 生效时区。
- * @param energy - **外面给的精力**（0–100）。
- *
- *   为什么要这个参数：精力现在由自进化模块管（按 token 消耗、按睡眠曲线恢复），
- *   那是唯一真源。情绪这边如果还按自己的"每跨一次清晨 +60"算，就会出现
- *   "她嘴上喊累、身体还在熬"的两套账。传了就用这一份；没传（自进化关掉/没就绪）
- *   才退回本模块自己的旧算法 —— 模块独立原则。
+ * @param energy - 外面给的精力（0–100）；缺省 = 满格。
+ * @returns 结算后的新状态。
  */
-export function settle(state: EmotionState, now: string, timeZone?: string, energy?: number): EmotionState {
-  const settled = settleOwn(state, now, timeZone)
-  if (typeof energy !== 'number' || !Number.isFinite(energy)) return settled
-  return { ...settled, energy: Math.max(0, Math.min(ENERGY_MAX, energy)) }
+export function settle(state: EmotionState, now: string, energy?: number): EmotionState {
+  const settled = settleOwn(state, now)
+  const value = typeof energy === 'number' && Number.isFinite(energy) ? energy : ENERGY_MAX
+  const clamped = Math.max(0, Math.min(ENERGY_MAX, value))
+  // 没变化就返回**同一个对象**（调用方用引用相等判断"这一轮要不要落盘"）。
+  if (settled.energy === clamped) return settled
+  return { ...settled, energy: clamped }
 }
 
 /**
@@ -326,17 +224,17 @@ export function settle(state: EmotionState, now: string, timeZone?: string, ener
  * @param state - 当前状态（最好是已结算到 `now` 的）。
  * @param pulse - 这一次的变化；空脉冲（没有情绪、没有温度、没有观察）会被判成"没变化"。
  * @param now - 事件发生的时刻。
- * @param timeZone - 生效时区（透传给结算；省略则用进程时区）。
+ * @param energy - 外面给的精力（0–100）；缺省 = 满格。
  * @returns 新状态；没有任何变化时**原样返回入参**（调用方据此跳过一次落盘）。
  */
-export function apply(state: EmotionState, pulse: EmotionPulse, now: string, timeZone?: string, energy?: number): EmotionState {
+export function apply(state: EmotionState, pulse: EmotionPulse, now: string, energy?: number): EmotionState {
   const hasShift = pulse.shifts.length > 0
   const hasWarmth = pulse.warmth !== undefined && pulse.warmth !== 0
   const hasPerceived = pulse.perceived !== undefined && pulse.perceived !== ''
   // 三样都没动 ⇒ 这不是一次变化。返回**同一个对象**，让调用方能用引用相等判断。
   if (!hasShift && !hasWarmth && !hasPerceived) return state
 
-  const settled = settle(state, now, timeZone, energy)
+  const settled = settle(state, now, energy)
   /**
    * 按 **种类 + 对象** 合并：同一轮里"对TA生气"和"对自己生气"是两条，
    * 而重复的"对TA生气"才叠加。少了对象这一维，两种完全不同的生气会被并成一条。

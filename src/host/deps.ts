@@ -102,10 +102,8 @@ export function emotionDeps(
       // 人格没封存 = 还没正式启动：不评估、不注入（见 `humanityStarted`）。
       return current.enabled && current.modules.emotion.enabled && humanityStarted(state)
     },
-    // 时间换算显式带时区（见 `emotion/index.ts` 的说明：进程的 Date 可能不跟 TZ 变）。
-    timeZone: () => clock?.report().effective,
-    // 精力：自进化模块是唯一真源（按 token 消耗、按睡眠曲线恢复）。
-    // 它没装/没就绪时返回 undefined，情绪那边退回自己的旧算法（清晨 +60 那套）。
+    // 精力：自进化模块是**唯一真源**（按 token 消耗、按睡眠曲线恢复）。
+    // 它没装 / 没就绪时返回 undefined —— 情绪那边按满格处理，不再自己算一套。
     energy: () => state.evolution?.energyNow(),
     // 每轮情绪落地后通知宿主：性格轴靠它被动漂移（见 `persona/drift.ts`）。
     onApplied,

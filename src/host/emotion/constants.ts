@@ -397,15 +397,12 @@ export const NOVELTY_DELTA = 12
  * 为什么单独一维：**"累"和"不高兴"是两件事**。累的人话少、懒得展开，但不一定生气；
  * 生气的人可以精力充沛地跟你吵。把两者合成一个数，"它今天敷衍"就分不清是没心情还是没力气。
  *
- * 模型刻意做得简单：醒着每小时掉，每跨过一次本地清晨视为睡了一觉。
- * 它不知道对方真实的作息，只是"按天恢复"—— 这是有意的简化。
+ * 数值由**自进化模块**给（按 token 消耗、按睡眠曲线恢复，见 `evolution/energy.ts`）；
+ * 这里只保留上限与两档阈值 —— 情绪这边只负责"把数字翻译成累不累"。
+ * 2026-11-28 删掉了这里原先那套"醒着每小时掉、跨清晨回血"的旧算法：同一个量记两本账，
+ * 自进化关掉时会得出一具"嘴上喊累、身体还在熬"的身体。
  */
 export const ENERGY_MAX = 100
-export const ENERGY_INITIAL = 80
-export const ENERGY_DRAIN_PER_HOUR = 3
-export const ENERGY_DAWN_RECOVERY = 60
-export const ENERGY_SLEEP_HOURS = 7
-export const ENERGY_DAWN_HOUR = 6
 
 /** 低于它就"有点累"。 */
 export const ENERGY_TIRED = 40
