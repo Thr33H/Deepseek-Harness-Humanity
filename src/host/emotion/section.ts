@@ -17,12 +17,10 @@
  * @module humanity/emotion/section
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsProvider } from '@deepseek-ai/dsh-settings'
 import Schema from '@deepseek-ai/schemastery'
 
 import type { Log } from '../log.js'
-import { fallbackSettings } from '../plane-settings.js'
-import { supportsDynamicSections } from '../settings.js'
+import { fallbackSettings, type SectionSettings } from '../plane-settings.js'
 import { EMOTION_NAMESPACE, ENERGY_INITIAL, WARMTH_BASELINE } from './constants.js'
 import type { EmotionView } from './view.js'
 
@@ -98,9 +96,9 @@ export interface EmotionSection {
   read(ns: string): unknown
 }
 
-/** 命名空间接线状态：设置句柄与就绪标记（注册与投影共享同一个对象）。 */
+/** 命名空间接线状态：数据面句柄与就绪标记（注册与投影共享同一个对象）。 */
 interface SectionState {
-  settings?: SettingsProvider
+  bridge?: SectionSettings
   attached: boolean
 }
 
@@ -119,28 +117,27 @@ interface SectionDeps {
  */
 async function project(deps: SectionDeps): Promise<void> {
   const { state, view, log } = deps
-  const settings = state.settings
+  const bridge = state.bridge
   const snapshot = view()
-  if (settings === undefined || snapshot === undefined) return
+  if (bridge === undefined || snapshot === undefined) return
   try {
     // 用 `update` 而不是 `replace`：缺的字段由 schema 默认值补，语义上是"覆盖这次投影的字段"。
-    await settings.update(EMOTION_NAMESPACE, { ...snapshot, notice: '' })
+    await bridge.update(EMOTION_NAMESPACE, { ...snapshot, notice: '' })
   } catch (error) {
     log.warn('情绪投影写入失败（工作台可能看到旧数据）', error)
   }
 }
 
 /**
- * 把命名空间接进设置服务；服务摘除时回到"工作台不可用"。
+ * 把命名空间挂到自有数据面；摘除时回到"工作台不可用"。
  * @param ctx - 本插件的上下文。
  * @param deps - 接线状态与现读视图。
  */
 function attachSection(ctx: Context, deps: SectionDeps): void {
   const { state, log } = deps
-  ctx.inject(['settings'], (sctx) => {
-    const settings: SettingsProvider = sctx.settings
+  ctx.effect(() => {
     const hooks = {
-      // 读取只走 `state.settings` 现取，这个钩子如实签收但不使用（与人格/记忆同一条约定）。
+      // 读取只走 `state.bridge` 现取，这个钩子如实签收但不使用（与人格/记忆同一条约定）。
       setSource: () => {},
       // 这里**没有**语义规则要拦：命名空间不接受客户端写入。形状不对由 schema 管。
       validate: () => {},
@@ -150,44 +147,25 @@ function attachSection(ctx: Context, deps: SectionDeps): void {
       },
     }
 
-    // G-002 升级兼容：0.1.7 起 settings 移除了动态命名空间 API，那时改挂自有数据面。
-    if (!supportsDynamicSections(settings)) {
-      const plane = fallbackSettings()
-      if (plane === undefined) {
-        log.error(
-          '当前的 DSH settings 服务不提供 installSection（0.1.7+ 已重构），且自有数据面缺席：' +
-            '情绪工作台本次降级为不可用；对话与注入不受影响。',
-        )
-        return
-      }
-      plane.installSection(ctx, EMOTION_NAMESPACE, EmotionDocSchema, EmotionDocSchema({}), hooks)
-      state.settings = plane as unknown as SettingsProvider
-      state.attached = true
-      log.info('0.1.7：情绪命名空间改由自有数据面承载')
-      void project(deps)
-
-      return () => {
-        state.settings = undefined
-        state.attached = false
-      }
+    const plane = fallbackSettings()
+    if (plane === undefined) {
+      log.error('自有数据面缺席：情绪工作台本次不可用；对话与注入不受影响。')
+      return () => {}
     }
-
-    state.settings = settings
-    settings.installSection(ctx, EMOTION_NAMESPACE, EmotionDocSchema, EmotionDocSchema({}), hooks)
-    log.info('情绪命名空间已接入设置服务')
+    plane.installSection(ctx, EMOTION_NAMESPACE, EmotionDocSchema, EmotionDocSchema({}), hooks)
+    state.bridge = plane
     state.attached = true
+    log.info('情绪工作台已挂到自有数据面')
     void project(deps)
 
     return () => {
-      state.settings = undefined
+      state.bridge = undefined
       state.attached = false
-      log.info('设置服务已摘除：情绪工作台回到不可用')
     }
-  })
+  }, 'humanity: 情绪命名空间')
 }
-
 /**
- * 把情绪接进设置服务（工作台的只读窗口）。
+ * 把情绪挂到自有数据面（工作台的只读窗口）。
  * @param ctx - 本插件的上下文。
  * @param log - 日志门面。
  * @param view - 现读视图。
@@ -207,10 +185,10 @@ export function installEmotionSection(
       return state.attached
     },
     read: (ns) => {
-      const settings = state.settings
-      if (settings === undefined) return undefined
+      const bridge = state.bridge
+      if (bridge === undefined) return undefined
       try {
-        return settings.get(ns)
+        return bridge.get(ns)
       } catch (error) {
         // 读不到人格只影响"判断得更准一点"，不该让情绪评估整条挂掉（G-002 同一条纪律）。
         log.warn(`读命名空间 ${ns} 失败：这次按通用判断（不影响对话）`, error)

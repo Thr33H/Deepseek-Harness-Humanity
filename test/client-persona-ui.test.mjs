@@ -87,7 +87,7 @@ function hostHarness(document) {
   const state = {
     attached: true,
     fallback: JSON.parse(JSON.stringify(document)),
-    settings: {
+    bridge: {
       get: () => store.value,
       replace: async (_ns, value) => {
         store.value = value

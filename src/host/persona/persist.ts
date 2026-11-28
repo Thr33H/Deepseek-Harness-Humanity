@@ -7,7 +7,7 @@
  * 混在 `section.ts` 里会让人以为它也是人格真源的一部分。
  * @module humanity/persona/persist
  */
-import type { SettingsProvider } from '@deepseek-ai/dsh-settings'
+import type { SectionSettings } from '../plane-settings.js'
 
 import { PERSONA_NAMESPACE } from './section.js'
 import type { PersonaDocument, WriteSource } from './types.js'
@@ -28,24 +28,22 @@ export type HistorySink = (entry: {
  * "新值生效但旧的丢了"。历史按 `stored` 比对 —— 已经要删掉的自定义节，它的条目该作为
  * "被取代"留档，不能因为节没了就连历史也不记。
  *
- * ⚠️ `settings` 与读取路径**必须是同一个句柄**（由 `installPersonaSection` 的注入回调捕获）。
- * 早先这里用 `ctx.get('settings')` 现取：那依赖调用时的上下文能解析出该服务，而写入实际落在
- * 设置注册表里**当前**那一条 registration 上 —— 两者一旦分叉（重新注册 / detach 后重挂），
- * 就会"写进新的、读出旧的"（前任在人格热更新上踩过同类坑）。
- * @param settings - 读取路径用的同一个设置服务句柄；未接上时返回 undefined。
+ * ⚠️ 落盘的句柄与读取路径**必须是同一个**（都由 `SectionState.bridge` 现取）：两处各自现取，
+ * 一旦中间重新注册 / detach 后重挂，就会"写进新的、读出旧的"（前任在人格热更新上踩过同类坑）。
+ * @param bridge - 读取路径用的同一个数据面句柄；未接上时返回 undefined。
  * @param history - 历史接收方（存储未就绪时返回 undefined）。
  * @param before - 生效中的旧快照。
  * @param stored - 要落盘的新快照（已过生效口径）。
  * @param writeSource - 写入来源，进历史记录。
  */
 export async function persistPersona(
-  settings: () => SettingsProvider | undefined,
+  bridge: () => SectionSettings | undefined,
   history: () => HistorySink | undefined,
   before: PersonaDocument,
   stored: PersonaDocument,
   writeSource: WriteSource,
 ): Promise<void> {
-  const live = settings()
+  const live = bridge()
   if (live === undefined) throw new Error('设置服务未挂载，无法写入人格文档')
 
   const sink = history()
@@ -55,7 +53,7 @@ export async function persistPersona(
     }
   }
 
-  await live.replace(PERSONA_NAMESPACE, stored as unknown as Record<string, never>)
+  await live.replace(PERSONA_NAMESPACE, stored)
 }
 
 /**

@@ -26,6 +26,8 @@ import { Context } from '@deepseek-ai/cordis'
 import SettingsFile from '@deepseek-ai/dsh-settings-file'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { createLog } from '../lib/log.js'
+import { installDataPlane } from '../lib/data-plane.js'
+import { createPlaneSettings, installPlaneSettings } from '../lib/plane-settings.js'
 import { createCompatState } from '../lib/preset-compat.js'
 import { installPersona } from '../lib/persona/index.js'
 import { createDefaultPersona } from '../lib/persona/model.js'
@@ -47,8 +49,27 @@ const seenText = (assembly) =>
 async function boot(options = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'humanity-f1-'))
   const ctx = new Context()
-  await ctx.plugin(SettingsFile, { path: path.join(dir, 'settings.yml') })
   await ctx.plugin(SystemPrompt, {})
+  await settle()
+
+  // 人格文档现在住在自有数据面后面的文档表里：给它一份内存表，其余走真实现。
+  const values = new Map()
+  let revision = 1
+  const documents = {
+    read: (ns) => (values.has(ns) ? { value: values.get(ns), revision, updatedAt: '' } : undefined),
+    write: async (ns, value) => {
+      values.set(ns, value)
+      revision += 1
+      return { value, revision, updatedAt: '' }
+    },
+    merge: async () => {
+      throw new Error('人格只用整份写入')
+    },
+    list: () => [...values.keys()],
+    peek: (ns) => values.get(ns),
+  }
+  const plane = installDataPlane(ctx, createLog(ctx, 'humanity-plane'))
+  installPlaneSettings(createPlaneSettings(plane, () => documents, createLog(ctx, 'humanity-plane')))
   await settle()
 
   const handle = installPersona(
@@ -64,10 +85,12 @@ async function boot(options = {}) {
     () => {},
   )
   await settle()
-  return { ctx, dir, handle, agent: { id: 'f1-agent' } }
+  return { ctx, dir, handle, plane, documents, agent: { id: 'f1-agent' } }
 }
 
 async function teardown(booted) {
+  // 登记是进程级的：不摘除，下一条用例会在新上下文里继承这份已经失效的桥。
+  installPlaneSettings(undefined)
   await booted.handle.dispose()
   await booted.ctx.fiber.dispose()
   await rm(booted.dir, { recursive: true, force: true })
@@ -113,7 +136,7 @@ test('F1 ③：存储就绪 + 人格已初始化 ⇒ 注入人格段（不是引
     persona.identityCard.fields[0].value = '小安'
     persona.identityCard.initializedAt = '2026-09-23T00:00:00.000Z'
     persona.identityCard.sealedAt = '2026-09-23T00:00:00.000Z'
-    await booted.ctx.settings.replace(PERSONA_NAMESPACE, persona)
+    await booted.plane.replace(PERSONA_NAMESPACE, persona, undefined)
     await settle()
 
     const text = await personaText(booted)

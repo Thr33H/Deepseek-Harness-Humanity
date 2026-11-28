@@ -14,9 +14,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import SettingsFile from '@deepseek-ai/dsh-settings-file'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { installDataPlane } from '../lib/data-plane.js'
+import { createPlaneSettings, installPlaneSettings } from '../lib/plane-settings.js'
 import { createLog } from '../lib/log.js'
 import { STANDARD_SECTION_TITLES } from '../lib/persona/constants.js'
 import { PERSONA_IDENTITY_TOOL } from '../lib/persona/identity.js'
@@ -36,8 +37,26 @@ async function boot(options = {}) {
   const ctx = new Context()
   const log = createLog(ctx, 'test')
   await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(SettingsFile, { path: path.join(dir, 'settings.yml') })
   await ctx.plugin(ToolRuntime, {})
+
+  // 人格文档挂在自有数据面上：给一份内存文档表，其余走真实现。
+  const values = new Map()
+  let revision = 1
+  const documents = {
+    read: (ns) => (values.has(ns) ? { value: values.get(ns), revision, updatedAt: '' } : undefined),
+    write: async (ns, value) => {
+      values.set(ns, value)
+      revision += 1
+      return { value, revision, updatedAt: '' }
+    },
+    merge: async () => {
+      throw new Error('人格只用整份写入')
+    },
+    list: () => [...values.keys()],
+    peek: (ns) => values.get(ns),
+  }
+  const plane = installDataPlane(ctx, log)
+  installPlaneSettings(createPlaneSettings(plane, () => documents, log))
   if (options.approval !== undefined) {
     await ctx.plugin({
       name: 'fake-approval',
@@ -54,6 +73,8 @@ async function boot(options = {}) {
 
   const history = []
   const persona = installPersonaSection(ctx, log, () => (entry) => history.push(entry))
+  // 数据面里的文档与存储是两件事：注册上只是"通道有了"，要先通知"数据可读了"，工具才会现身。
+  persona.notifyStoreReady()
   const tools = installPersonaTools(ctx, log, persona)
   // `defineTool` 走的是动态 import，注册是异步落地的，等它把工具挂上去。
   await settle(ctx)
@@ -73,6 +94,8 @@ async function boot(options = {}) {
       }),
     textOf: (result) => result.content.map((block) => block.text ?? '').join('\n'),
     dispose: async () => {
+      // 登记是进程级的：不摘除，下一条用例会继承这份已经失效的桥。
+      installPlaneSettings(undefined)
       await ctx.fiber.dispose()
       await rm(dir, { recursive: true, force: true })
     },
@@ -810,18 +833,16 @@ test('开关关掉后工具从模型可见集合里消失，再打开能恢复�
   }
 })
 
-test('底色封存后，设置文档里也确实带着封存标记（写的是真存储）', async () => {
+test('底色封存后，文档表里也确实带着封存标记（落的是数据面那份文档，不是内存快照）', async () => {
   const harness = await boot()
   try {
     await harness.call(PERSONA_INIT_TOOL, initArgs)
 
-    const descriptor = harness.ctx
-      .get('settings')
-      .describe({ redactSecrets: true })
-      .find((entry) => entry.ns === PERSONA_NAMESPACE)
-    assert.ok(descriptor)
-    assert.notEqual(descriptor.value.identityCard.sealedAt, '')
-    assert.equal(descriptor.value.identityCard.fields[0].value, '小安')
+    // 通过数据面读回来：这与工作台看到的是同一条路（describe → 命名空间当前值）。
+    const view = (await harness.ctx.get('humanity').describe()).namespaces.find((entry) => entry.ns === PERSONA_NAMESPACE)
+    assert.ok(view, '人格命名空间应在数据面上')
+    assert.notEqual(view.value.identityCard.sealedAt, '')
+    assert.equal(view.value.identityCard.fields[0].value, '小安')
   } finally {
     await harness.dispose()
   }

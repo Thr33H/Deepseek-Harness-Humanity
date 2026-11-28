@@ -12,6 +12,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { installEvolutionSection } from '../lib/evolution/section.js'
+import { installPlaneSettings } from '../lib/plane-settings.js'
 
 /** 一个按键存文档的假文档表。 */
 function fakeDocuments(seed = {}) {
@@ -55,13 +56,17 @@ function fakeSettings() {
 }
 
 /** 假上下文：注入立刻成功，效应直接忽略。 */
-function fakeContext(settings) {
+function fakeContext() {
   return {
     inject: (_deps, callback) => {
-      callback({ settings })
+      callback()
       return () => {}
     },
-    effect: () => () => {},
+    // 装配期的 `ctx.effect` 会**立刻执行**回调（挂载就发生在那一刻），所以这里必须真的跑。
+    effect: (fn) => {
+      fn()
+      return () => {}
+    },
   }
 }
 
@@ -105,7 +110,9 @@ async function mount(overrides = {}) {
   const { settings, docs, hooks } = fakeSettings()
   /** 面板写配置全都记在这里（走的是宿主的桥，不是"当前那份设置服务"）。 */
   const patches = []
-  const section = installEvolutionSection(fakeContext(settings), { info() {}, warn() {}, error() {} }, {
+  // 工作台挂的就是这份替身（与生产里 `index.ts` 登记数据面同一入口）。
+  installPlaneSettings(settings)
+  const section = installEvolutionSection(fakeContext(), { info() {}, warn() {}, error() {} }, {
     documents: () => documents,
     state: () => documents.peek('humanity-evolution-state'),
     settings: () => ({ maxPerDay: 8 }),

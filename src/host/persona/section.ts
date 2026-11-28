@@ -19,11 +19,9 @@
  * @module humanity/persona/section
  */
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsProvider } from '@deepseek-ai/dsh-settings'
 
 import type { Log } from '../log.js'
-import { fallbackSettings } from '../plane-settings.js'
-import { supportsDynamicSections } from '../settings.js'
+import { fallbackSettings, type SectionSettings } from '../plane-settings.js'
 import type { HistorySink } from './persist.js'
 import { PersonaSchema } from './model.js'
 import { effectivePersona, normalizePersona } from './normalize.js'
@@ -75,7 +73,7 @@ export interface PersonaSection {
 }
 
 /**
- * 把命名空间接进设置服务；服务摘除时回退到默认文档。
+ * 把命名空间挂到自有数据面；摘除时回退到默认文档。
  *
  * 用 `ctx.inject(['settings'], …)` 而不是一次性探测，与 `settings.ts` / `store.ts` 同一根因同一改法。
  * ⚠️ `validate` 钩子**注册时也会跑一次**，它一抛整个命名空间就注册失败、客户端永远连不上
@@ -86,12 +84,9 @@ export interface PersonaSection {
  * @param state - 接线状态（本函数负责填 `settings` / `attached`）。
  */
 function attachSection(ctx: Context, log: Log, state: SectionState): void {
-  ctx.inject(['settings'], (sctx) => {
-    const settings: SettingsProvider = sctx.settings
-    // 两条路径共用同一组钩子：契约一样（`plane-settings.ts` 的文件头逐条对齐官方语义），
-    // 只有"注册在哪"不同 —— 官方 settings（0.1.5）或我们自己的数据面（0.1.7）。
+  ctx.effect(() => {
     const hooks = {
-      // 设置服务会把"怎么读当前值"交给我们；我们不用它（见 `readCurrent` 的说明），
+      // 数据面会把"怎么读当前值"交给我们；我们不用它（见 `readCurrent` 的说明），
       // 但这个钩子是 `installSection` 契约的一部分，仍然如实签收。
       setSource: () => {},
       // 浏览器直接写入时，schema 只判类型；语义规则必须由我们在这里拦（P-010）。
@@ -104,54 +99,30 @@ function attachSection(ctx: Context, log: Log, state: SectionState): void {
       },
     }
 
-    // G-002 升级兼容：0.1.7+ 删除了 installSection（见 `supportsDynamicSections`）。
-    // 那时改挂**自有数据面**；数据面也缺席才降级为只读默认值（并留下明确日志，不静默）。
-    if (!supportsDynamicSections(settings)) {
-      const plane = fallbackSettings()
-      if (plane === undefined) {
-        log.error(
-          '当前的 DSH settings 服务不提供 installSection（0.1.7+ 已重构），且自有数据面缺席：' +
-            '人格文档本次降级为只读默认值；Agent 工具与对话不受影响。',
-        )
-        return
-      }
-      plane.installSection(ctx, PERSONA_NAMESPACE, PersonaSchema, state.fallback, hooks)
-      // 句柄类型与官方不同，但 section 只用到 get / replace / update（窄接口），行为一致。
-      state.settings = plane as unknown as SettingsProvider
-      state.attached = true
-      for (const listener of state.attachedListeners ?? []) listener()
-      log.info('0.1.7：人格文档改由自有数据面承载')
-
-      return () => {
-        // 句柄必须一起清掉：留着一个已摘除的服务引用会继续读一份不再被写入的值。
-        state.settings = undefined
-        state.attached = false
-        log.info('数据面摘除：人格文档回退到默认值')
-      }
+    const plane = fallbackSettings()
+    if (plane === undefined) {
+      log.error('自有数据面缺席：人格文档本次降级为只读默认值；Agent 工具与对话不受影响。')
+      return () => {}
     }
-    // 记下这个句柄：它是"设置服务确实存在"的凭证，也是**唯一**的读取入口。
-    state.settings = settings
-
-    settings.installSection(ctx, PERSONA_NAMESPACE, PersonaSchema, state.fallback, hooks)
-
-    log.info('人格命名空间已接入设置服务')
-    // 官方 settings 里数据是**同步可读**的：注册完就能 `get` 到真值，不需要等存储。
-    // 只有下面那条自有数据面（值落在 documents 表里）才有"注册早、数据晚"的窗口。
-    state.storeReady = true
+    plane.installSection(ctx, PERSONA_NAMESPACE, PersonaSchema, state.fallback, hooks)
+    // 记下这个句柄：它是"命名空间确实挂上了"的凭证，也是**唯一**的读写入口。
+    state.bridge = plane
+    // 数据落在 documents 表里，注册早、数据晚：`storeReady` 由 `notifyStoreReady` 单独翻。
     state.attached = true
     for (const listener of state.attachedListeners ?? []) listener()
+    log.info('人格文档已挂到自有数据面')
 
     return () => {
-      // 句柄必须一起清掉：留着一个已摘除的服务引用会继续读一份不再被写入的值。
-      state.settings = undefined
+      // 句柄必须一起清掉：留着一个已摘除的引用会继续读一份不再被写入的值。
+      state.bridge = undefined
       state.attached = false
-      log.info('设置服务已摘除：人格文档回退到默认值')
+      log.info('数据面摘除：人格文档回退到默认值')
     }
-  })
+  }, 'humanity: 人格命名空间')
 }
 
 /**
- * 把人格文档接进设置服务。
+ * 把人格文档挂到自有数据面。
  * @param ctx - 本插件的上下文。
  * @param log - 日志门面。
  * @param history - 历史接收方；存储未就绪时返回 undefined 即可。

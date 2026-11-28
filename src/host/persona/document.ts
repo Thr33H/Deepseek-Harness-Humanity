@@ -5,7 +5,7 @@
  * 这里回答"读的是哪一份、写的时候怎么校验与落盘"。
  * @module humanity/persona/document
  */
-import type { SettingsProvider } from '@deepseek-ai/dsh-settings'
+import type { SectionSettings } from '../plane-settings.js'
 
 import { persistPersona, type HistorySink } from './persist.js'
 import { effectivePersona, normalizePersona } from './normalize.js'
@@ -32,8 +32,8 @@ export class PersonaWriteRejected extends Error {
 
 /** 接线状态：服务句柄、就绪标记与默认文档。读、写、注册三条路径共享同一个对象。 */
 export interface SectionState {
-  /** 设置服务句柄；未接上 / 已摘除时为 `undefined`。 */
-  settings?: SettingsProvider
+  /** 数据面句柄；未接上 / 已摘除时为 `undefined`。 */
+  bridge?: SectionSettings
   /** 命名空间是否已接上（决定 `attached` 与"能不能读到真文档"）。 */
   attached: boolean
   /**
@@ -62,7 +62,7 @@ export interface SectionState {
 /**
  * 读**当前生效**的人格文档：每次都从设置命名空间现取，绝不缓存。
  *
- * **读的只有一处**：`state.settings.get(PERSONA_NAMESPACE)` —— 注入回调里捕获的设置服务句柄。
+ * **读的只有一处**：`state.bridge.get(PERSONA_NAMESPACE)` —— 注入回调里捕获的数据面句柄。
  * 为什么不走 `ctx.get('settings')`：那依赖**调用时的上下文**能解析出这个服务，而提示词拼装发生在
  * agent loop 的上下文里；服务在别的上下文（未激活 / 被 isolate 的组合）里读不到时它就是 `undefined`。
  * 也不走 `installSection` 给的回调（sink）：那个闭包捕获的是**注册那一刻**的 registration，
@@ -80,9 +80,9 @@ export interface SectionState {
  * @returns 当前生效文档（未规范化）。
  */
 export function readCurrent(state: SectionState): PersonaDocument {
-  if (state.settings === undefined) return state.fallback
+  if (state.bridge === undefined) return state.fallback
   try {
-    const live = state.settings.get(PERSONA_NAMESPACE)
+    const live = state.bridge.get(PERSONA_NAMESPACE)
     return live === undefined || live === null ? state.fallback : (live as PersonaDocument)
   } catch {
     return state.fallback
@@ -117,7 +117,7 @@ export async function writePersona(
   if (!result.ok) throw new PersonaWriteRejected(result.issues)
 
   // 落盘用的句柄与读取路径**同一个**（见 persist.ts 的说明：两处现取可能分叉）。
-  await persistPersona(() => state.settings, history, before, stored, writeSource)
+  await persistPersona(() => state.bridge, history, before, stored, writeSource)
 
   // 落盘成功后才通知：工具注册集按初始化状态决定 init 是否可见（封存后下线），
   // 而所有写入路径（Agent 工具 / 工作台命令）都经过本函数，这里是唯一可靠的翻转点。

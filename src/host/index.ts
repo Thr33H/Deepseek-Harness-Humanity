@@ -198,12 +198,18 @@ export function apply(ctx: Context, config: HumanityConfig): void {
   const documents = (): DocumentStore | undefined => state.store?.documents
   /** 数据面版设置服务：把 `installSection` 那条契约实现在我们自己的文档表上。 */
   const planeSettings = plane === undefined ? undefined : createPlaneSettings(plane, documents, log)
-  if (planeSettings !== undefined) installPlaneSettings(planeSettings)
+  if (planeSettings !== undefined) {
+    // 登记与摘除必须成对：不摘除，下一个装配实例会继承上一份已经失效的桥。
+    ctx.effect(() => {
+      installPlaneSettings(planeSettings)
+      return () => installPlaneSettings(undefined)
+    }, 'humanity: 数据面设置服务')
+  }
 
   const settings = installSettings(ctx, config, onChanged, log, plane, documents)
-  // 设置服务已挂载时，installSection 在 attach 阶段就同步过一次，这里不能再来一遍，
+  // 数据面挂上时，开关命名空间在挂载阶段就同步过一次，这里不能再来一遍，
   // 否则同一模块会被挂载两次（第二次注册/订阅会直接报错）。
-  if (!settings.attached && !settings.planeAttached) modules.sync(config)
+  if (!settings.attached) modules.sync(config)
 
   /**
    * 时间基准（2026-11-19）：把浏览器报的时区校准到**整个 Node 进程**。

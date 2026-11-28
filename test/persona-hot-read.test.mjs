@@ -5,14 +5,12 @@
  * - `renderPersonaPrompt` 本身会把 `identityCard.fields` 里**所有**非空字段（含 `custom: true`）都渲出来；
  * - `PromptSection.text` 是函数，`assemble()` 每次拼装都重算（`dsh-system-prompt/lib/index.js:339`）。
  *
- * 于是唯一可疑的地方是**喂给它的那份文档是不是最新的**。原先 `persona.read()` 读的是
- * `installSection` 回调在**注册那一刻**塞给我们的 sink（`setSource`），而写入走的是
- * `ctx.get('settings').replace(...)` —— 也就是设置服务注册表里**当前**的那一条。两者只要不是同一个
- * 对象，就会"写进新的、读出旧的"。
+ * 于是唯一可疑的地方是**喂给它的那份文档是不是最新的**：`persona.read()` 每次都从数据面桥
+ * `get()` 现取，写入也走同一个桥（同一个句柄、同一条读取路径），不存在"写进新的、读出旧的"。
  *
- * 这里钉两条：
- * 1. **读不能信注册时捕获的 sink**：sink 过时也必须读到命名空间的当前值（用假设置服务精确复现）；
- * 2. **端到端热更新**（真实 `SettingsFile` + 真实 `SystemPrompt`）：像工作台那样写一次，
+ * 这里钉两件事：
+ * 1. **就绪边界**：读不到真文档时只给中性空文档，绝不把上一轮的旧值注入（那比不注入更糟）；
+ * 2. **端到端热更新**（真实数据面 + 真实 `SystemPrompt`）：像工作台那样写一次，
  *    下一次 assemble 就带上新字段 —— 底色与信息一视同仁。
  */
 import assert from 'node:assert/strict'
@@ -34,7 +32,6 @@ const seenText = (assembly) =>
     ...(assembly.contexts ?? []).map((entry) => entry.text),
   ].join('\n')
 
-import SettingsFile from '@deepseek-ai/dsh-settings-file'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import { createLog } from '../lib/log.js'
 import { CORE_IDENTITY_KEYS } from '../lib/persona/constants.js'
@@ -42,6 +39,8 @@ import { createDefaultPersona } from '../lib/persona/model.js'
 import { installPersonaInjection } from '../lib/persona/prompt.js'
 import { renderPersonaPrompt } from '../lib/persona/render.js'
 import { installPersonaSection, PERSONA_NAMESPACE } from '../lib/persona/section.js'
+import { installDataPlane } from '../lib/data-plane.js'
+import { createPlaneSettings, installPlaneSettings } from '../lib/plane-settings.js'
 
 /** 一份"用户已经填过、并且加了自定义字段"的人格。 */
 function personaWithCustomFields() {
@@ -56,111 +55,6 @@ function personaWithCustomFields() {
 
 /** 等到 `ctx.inject` 的回调跑过（依赖就位后是微任务）。 */
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
-
-/**
- * 一个"读与写不同步"的假设置服务，专门复现旧实现的那条路径。
- *
- * `installSection` 时交给调用方一份**永不更新**的 sink（旧实现只信它）；而 `get()` 返回的
- * 才是"注册表里当前那一条"（写入落在这里）。真机上两者的分叉来自命名空间被重新注册、
- * 或组合被实例化多次；测试里直接把分叉摆出来。
- * @param initial - 命名空间初始值。
- */
-function splitBrainSettings(initial) {
-  let live = initial
-  let sinkCalls = 0
-  return {
-    /** 当前值（写入方与 `get()` 看到的那一份）。 */
-    get: () => live,
-    /** 外部推来一份新值（模拟"工作台把新文档写进了注册表里的那一条"）。 */
-    push(next) {
-      live = next
-    },
-    installSection: (_owner, _ns, _schema, entry, hooks) => {
-      sinkCalls += 1
-      // ⚠️ 刻意**封存一份过时值**：旧实现读的就是它，新实现必须绕开它。
-      hooks.setSource(() => entry)
-      hooks.onChange()
-    },
-    get sinkCalls() {
-      return sinkCalls
-    },
-    async replace(_ns, section) {
-      live = section
-    },
-    describe: () => [],
-  }
-}
-
-test('⭐ 读路径不信注册时捕获的 sink：设置表里已经是新值，read() 就必须是新值', async () => {
-  const ctx = new Context()
-  const before = createDefaultPersona()
-  const settings = splitBrainSettings(before)
-  ctx.provide('settings', settings)
-
-  const persona = installPersonaSection(ctx, createLog(ctx, 'test'), () => undefined)
-  await tick()
-  assert.equal(persona.attached, true, '设置服务在场时必须接入')
-  assert.equal(settings.sinkCalls, 1)
-
-  // 工作台（或另一个实例）把带自定义字段的新文档写进设置表 —— 但**没人**更新那份 sink。
-  const after = personaWithCustomFields()
-  after.identityCard.fields.push({ key: '自定义字段A', value: '示例值A', custom: true })
-  settings.push(after)
-
-  const read = persona.read()
-  assert.ok(
-    read.identityCard.fields.some((field) => field.key === '自定义字段A'),
-    'read() 必须读到命名空间的当前值，而不是注册那一刻捕获的 sink',
-  )
-  // 同一份文档直接渲染：自定义字段（custom: true）必须在提示词里。
-  const text = renderPersonaPrompt(read, { enabled: true })
-  assert.match(text, /自定义字段A（自定义）：示例值A/)
-
-  await ctx.fiber.dispose()
-})
-
-test('⭐⭐ 拼装上下文里 ctx.get("settings") 解析不到服务时，仍必须读到新值（21c：优先用注入回调的句柄）', async () => {
-  // 这一条钉的是**总管在真机上给出的假设**：提示词拼装发生在 agent loop 的上下文里，
-  // 那里 `ctx.get('settings')` 可能返回 undefined（服务在别的上下文/未激活），
-  // 于是读路径只能回退到注册那刻的 sink（= 旧值）。
-  // 修法：`sctx.settings` 句柄在"服务一定存在"的那一刻拿到，读路径**优先用它**。
-  const before = createDefaultPersona()
-  const live = personaWithCustomFields()
-  live.identityCard.fields.push({ key: '自定义字段A', value: '示例值A', custom: true })
-
-  let sinkCalls = 0
-  const fake = {
-    // 与真设置服务同形：`get()` 才是"注册表里当前那一条"，`installSection` 交出的 sink 是死的。
-    get: () => live,
-    installSection: (_owner, _ns, _schema, entry, hooks) => {
-      sinkCalls += 1
-      hooks.setSource(() => entry) // entry = 空的默认文档（旧值）
-      hooks.onChange()
-    },
-    replace: async () => {},
-    describe: () => [],
-  }
-
-  /**
-   * 一个"解析不到 settings 服务"的宿主上下文：`get()` 永远 undefined，
-   * 但 `inject` 仍会像真 cordis 那样把服务交给回调（这正是真机的分叉点）。
-   */
-  const ctxWithoutLookup = {
-    get: () => undefined,
-    inject: (_deps, callback) => callback({ settings: fake }),
-  }
-
-  const persona = installPersonaSection(ctxWithoutLookup, createLog(ctxWithoutLookup, 'test'), () => undefined)
-  assert.equal(sinkCalls, 1)
-
-  const read = persona.read()
-  assert.ok(
-    read.identityCard.fields.some((field) => field.key === '自定义字段A'),
-    'ctx.get 解析不到服务时，必须靠注入回调里捕获的句柄读到当前值（而不是过时的 sink）',
-  )
-  assert.match(renderPersonaPrompt(read, { enabled: true }), /自定义字段A（自定义）：示例值A/)
-  assert.equal(before.identityCard.fields.length, CORE_IDENTITY_KEYS.length)
-})
 
 test('Bug A 设置服务尚未就绪时：读到的是空文档、不注入，绝不返回任何旧数据', async () => {
   // 真机现象："重启后第一个打开的旧会话读不到人格"。
@@ -233,8 +127,26 @@ test('⭐ 端到端热更新：像工作台那样写一次底色，下一次 ass
   const ctx = new Context()
   try {
     await ctx.plugin(SystemPrompt, {})
-    await ctx.plugin(SettingsFile, { path: path.join(dir, 'settings.yml') })
     const log = createLog(ctx, 'test')
+    // 人格文档现在住在自有数据面后面的文档表里：给一份内存表，其余走真实现。
+    const values = new Map()
+    let revision = 1
+    const documents = {
+      read: (ns) => (values.has(ns) ? { value: values.get(ns), revision, updatedAt: '' } : undefined),
+      write: async (ns, value) => {
+        values.set(ns, value)
+        revision += 1
+        return { value, revision, updatedAt: '' }
+      },
+      merge: async () => {
+        throw new Error('人格只用整份写入')
+      },
+      list: () => [...values.keys()],
+      peek: (ns) => values.get(ns),
+    }
+    const plane = installDataPlane(ctx, log)
+    installPlaneSettings(createPlaneSettings(plane, () => documents, log))
+    await tick()
 
     const persona = installPersonaSection(ctx, log, () => undefined)
     const disposeInjection = installPersonaInjection(ctx, log, {
@@ -258,7 +170,7 @@ test('⭐ 端到端热更新：像工作台那样写一次底色，下一次 ass
 
     // ① 用户在工作台保存第一版（含底色核心字段）—— 走的就是 `settings.replace` 这条路。
     const first = personaWithCustomFields()
-    await ctx.get('settings').replace(PERSONA_NAMESPACE, first)
+    await plane.replace(PERSONA_NAMESPACE, first, undefined)
     assert.match(await assembled(), /姓名：小安/)
 
     // ② 用户又加了自定义字段（自定义字段A/B/C）并保存：**不重开会话、不重新注册**。
@@ -266,7 +178,7 @@ test('⭐ 端到端热更新：像工作台那样写一次底色，下一次 ass
     second.identityCard.fields.push({ key: '自定义字段A', value: '示例值A', custom: true })
     second.identityCard.fields.push({ key: '自定义字段B', value: '示例值B', custom: true })
     second.mutableLayer.sections[0].items = ['先生']
-    await ctx.get('settings').replace(PERSONA_NAMESPACE, second)
+    await plane.replace(PERSONA_NAMESPACE, second, undefined)
 
     const text = await assembled()
     assert.match(text, /自定义字段A（自定义）：示例值A/, '底色的新字段必须在**下一轮**就出现')

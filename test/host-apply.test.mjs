@@ -25,6 +25,7 @@ import SettingsFile from '@deepseek-ai/dsh-settings-file'
 import * as Humanity from '../lib/index.js'
 import { PERSONA_NAMESPACE } from '../lib/persona/section.js'
 import { SETTINGS_NAMESPACE } from '../lib/settings.js'
+import { DATA_PLANE_NAMESPACE } from '../lib/data-plane.js'
 import { EXPECTED_DEFAULTS } from './helpers/expected-defaults.mjs'
 
 // 默认值快照的说明与出处见 helpers/expected-defaults.mjs（与 host-config.test.mjs 共用一份）。
@@ -161,23 +162,23 @@ async function boot(config) {
   /**
    * 等命名空间真的注册上再交出去。
    *
-   * 为什么必须等：本插件是经 `ctx.inject(['settings'], …)` **异步**把命名空间接上的，
-   * `ctx.plugin()` 返回时它可能还没跑（机器负载高时尤其）。不等就开始写，撞的是
-   * "命名空间不在" —— 那不是插件坏了，是测试抢在真实时序前面（真机上用户点按钮时，
-   * 页面早就等到注册完成了）。与 `waitForStoragePayload` 同一条纪律：等**内容**。
+   * 命名空间挂在插件**自有数据面**上（`POST /api/humanity/*`）。数据面在装配时就建好、
+   * 命名空间随之注册，但仍是异步落位：不等就开始读写，撞的是"命名空间不在"——
+   * 那不是插件坏了，是测试抢在真实时序前面。与 `waitForStoragePayload` 同一条纪律：等**内容**。
    */
   await waitFor(
     () => {
       try {
-        const settings = ctx.get('settings')
-        return settings !== undefined
-          && settings.describe({ redactSecrets: true }).some((entry) => entry.ns === SETTINGS_NAMESPACE)
+        const plane = ctx.get(DATA_PLANE_NAMESPACE)
+        return plane !== undefined && plane.mounted().includes(SETTINGS_NAMESPACE)
       } catch {
         return false
       }
     },
     `${SETTINGS_NAMESPACE} 命名空间注册`,
   )
+  // 命名空间挂上 ≠ 存储可用：写入要落到文档表，存储没就绪时数据面会明确拒绝。
+  await waitForStoragePayload(path.join(dir, 'storages'))
   return {
     ctx,
     dir,
@@ -188,18 +189,18 @@ async function boot(config) {
   }
 }
 
-/** 取本插件的设置描述符。 */
-function descriptorOf(ctx) {
-  const settings = ctx.get('settings')
-  const descriptor = settings.describe({ redactSecrets: true }).find((entry) => entry.ns === SETTINGS_NAMESPACE)
-  assert.ok(descriptor, `设置服务里没有 ${SETTINGS_NAMESPACE} 命名空间`)
-  return descriptor
+/** 取本插件的开关命名空间视图（数据面）。 */
+async function descriptorOf(ctx) {
+  const described = await ctx.get(DATA_PLANE_NAMESPACE).describe()
+  const view = described.namespaces.find((entry) => entry.ns === SETTINGS_NAMESPACE)
+  assert.ok(view, `数据面里没有 ${SETTINGS_NAMESPACE} 命名空间`)
+  return view
 }
 
 test('真实服务下挂载成功，命名空间按 P-048 默认值解析', async () => {
   const { ctx, dispose } = await boot(Humanity.Config({}))
   try {
-    assert.deepEqual(descriptorOf(ctx).value, EXPECTED_DEFAULTS)
+    assert.deepEqual((await descriptorOf(ctx)).value, EXPECTED_DEFAULTS)
   } finally {
     await dispose()
   }
@@ -210,10 +211,7 @@ test('整插件路径下，两个设置命名空间都注册进 describe()（开
   // 但"经真实 apply() 走一遍"才是线上路径。两个命名空间缺任何一个，工作台就是不可用。
   const { ctx, dispose } = await boot(Humanity.Config({}))
   try {
-    const namespaces = ctx
-      .get('settings')
-      .describe({ redactSecrets: true })
-      .map((entry) => entry.ns)
+    const namespaces = (await ctx.get(DATA_PLANE_NAMESPACE).describe()).namespaces.map((entry) => entry.ns)
     assert.ok(namespaces.includes(SETTINGS_NAMESPACE), `缺少 ${SETTINGS_NAMESPACE}：${namespaces.join(', ')}`)
     assert.ok(namespaces.includes(PERSONA_NAMESPACE), `缺少 ${PERSONA_NAMESPACE}：${namespaces.join(', ')}`)
   } finally {
@@ -222,20 +220,19 @@ test('整插件路径下，两个设置命名空间都注册进 describe()（开
 })
 
 test('组合配置作为 base 层：用户只覆盖自己写过的字段', async () => {
-  const { ctx, dispose } = await boot(Humanity.Config({ enabled: true }))
+  const { ctx, dir, dispose } = await boot(Humanity.Config({ enabled: true }))
   try {
-    const settings = ctx.get('settings')
-    await settings.update(SETTINGS_NAMESPACE, { modules: { memory: { maxInject: 1 } } })
+    const plane = ctx.get(DATA_PLANE_NAMESPACE)
+    await plane.update(SETTINGS_NAMESPACE, { modules: { memory: { maxInject: 1 } } }, undefined)
 
-    const descriptor = descriptorOf(ctx)
+    const descriptor = await descriptorOf(ctx)
     assert.equal(descriptor.value.modules.memory.maxInject, 1)
     // 没被用户写过的字段仍然继承默认值 —— 这是"升级零迁移"的关键：老配置不需要补齐新字段。
     assert.equal(descriptor.value.modules.persona.enabled, true)
-    assert.deepEqual(descriptor.user, { modules: { memory: { maxInject: 1 } } })
 
-    // 写入必须穿过真实的文件提供方落到磁盘，而不只是改了内存。
-    const document = await readFile(path.join(ctx.get('settings').documentPath), 'utf8')
-    assert.match(document, /maxInject/)
+    // 写入必须真的落盘（存储领域），而不只是改了内存。
+    const payload = await waitForStoragePayload(path.join(dir, 'storages'))
+    assert.match(payload, /maxInject/)
   } finally {
     await dispose()
   }
@@ -244,8 +241,8 @@ test('组合配置作为 base 层：用户只覆盖自己写过的字段', async
 test('总开关关闭后写入依然合法，不会把插件写成异常状态', async () => {
   const { ctx, dispose } = await boot(Humanity.Config({}))
   try {
-    await ctx.get('settings').update(SETTINGS_NAMESPACE, { enabled: false })
-    assert.equal(descriptorOf(ctx).value.enabled, false)
+    await ctx.get(DATA_PLANE_NAMESPACE).update(SETTINGS_NAMESPACE, { enabled: false }, undefined)
+    assert.equal((await descriptorOf(ctx)).value.enabled, false)
   } finally {
     await dispose()
   }
@@ -310,40 +307,14 @@ test('缺少设置与存储服务时仍然挂载成功，只降级不抛错（G-
   await ctx.fiber.dispose()
 })
 
-test('设置服务在插件之后才挂载时，命名空间仍会被补注册（attach 生命周期）', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'humanity-late-'))
-  const ctx = new Context()
+test('插件挂上之后的写入同样即时生效（走的不是加载期快照）', async () => {
+  const { ctx, dispose } = await boot(Humanity.Config({}))
   try {
-    // 先挂插件：此刻设置服务还不存在。旧实现（ctx.get 一次性探测）会在这里永远放弃注册。
-    await ctx.plugin(Humanity, Humanity.Config({}))
-    assert.equal(ctx.get('settings'), undefined)
-
-    await ctx.plugin(SettingsFile, { path: path.join(dir, 'settings.yml') })
-
-    // 服务出现后，ctx.inject 的回调应当补上命名空间注册。
-    assert.deepEqual(descriptorOf(ctx).value, EXPECTED_DEFAULTS)
-  } finally {
-    await ctx.fiber.dispose()
-    await rm(dir, { recursive: true, force: true })
-  }
-})
-
-test('设置服务在插件之后挂载时，用户写入同样即时生效（不只在加载期接上的才算数）', async () => {
-  const dir = await mkdtemp(path.join(tmpdir(), 'humanity-late-write-'))
-  const ctx = new Context()
-  try {
-    await ctx.plugin(Humanity, Humanity.Config({}))
-    await ctx.plugin(SettingsFile, { path: path.join(dir, 'settings.yml') })
-
-    const settings = ctx.get('settings')
-    await settings.update(SETTINGS_NAMESPACE, { modules: { evolution: { maxWakesPerDay: 3 } } })
-
-    const descriptor = descriptorOf(ctx)
+    await ctx.get(DATA_PLANE_NAMESPACE).update(SETTINGS_NAMESPACE, { modules: { evolution: { maxWakesPerDay: 3 } } }, undefined)
+    const descriptor = await descriptorOf(ctx)
     assert.equal(descriptor.value.modules.evolution.maxWakesPerDay, 3)
-    assert.deepEqual(descriptor.user, { modules: { evolution: { maxWakesPerDay: 3 } } })
   } finally {
-    await ctx.fiber.dispose()
-    await rm(dir, { recursive: true, force: true })
+    await dispose()
   }
 })
 
@@ -361,6 +332,10 @@ test('DSH 0.1.7 的 settings（没有 installSection）⇒ 降级不抛，DSH �
     await ctx.plugin(Humanity, Humanity.Config({}))
     // 关键断言：挂载完成、没有抛；服务仍在（插件没被摘掉）。
     assert.notEqual(ctx.get('settings'), undefined)
+    // 工作台也不再依赖设置服务的动态命名空间 API：它挂在自己的数据面上。
+    const plane = ctx.get(DATA_PLANE_NAMESPACE)
+    assert.ok(plane.mounted().includes(SETTINGS_NAMESPACE), '开关命名空间应挂到数据面')
+    assert.ok(plane.mounted().includes(PERSONA_NAMESPACE), '人格命名空间应挂到数据面')
   } finally {
     await ctx.fiber.dispose()
   }

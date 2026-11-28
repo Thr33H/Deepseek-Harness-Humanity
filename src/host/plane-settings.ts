@@ -1,19 +1,20 @@
 /**
- * **数据面版的"设置服务"**：把 `installSection` 那条契约原样实现在我们自己的存储上。
+ * **数据面版的"设置服务"**：四个工作台命名空间落地的那一层。
  *
  * ### 为什么要有它
  *
- * 0.1.5 上三个工作台命名空间（`humanity-persona` / `humanity-memory` / `humanity-evolution`）
- * 与模块开关 `humanity` 都注册在 DSH 的 settings 服务上；0.1.7 把 settings 重构成"配置表单"
+ * 0.1.5 上四个命名空间（`humanity` / `humanity-persona` / `humanity-memory` /
+ * `humanity-evolution`）注册在 DSH 的 settings 服务上；0.1.7 把 settings 重构成"配置表单"
  * （命名空间 = Loader 条目 id、值 = 该条目 Config 的投影），`installSection / get / setSource`
- * 全被删除。我们的四个命名空间在新版本里**没有归属**，于是数据面必须自己做。
+ * 全被删除。我们的命名空间在新版本里**没有归属**，于是数据面自己做 ——
+ * 2026-11-28 起插件只走这一条，旧宿主的那半套分支已删除。
  *
- * 本模块的作用是**把改动面收在一处**：各 section 仍然只认四件事 ——
+ * 本模块的作用是**把改动面收在一处**：各 section 只认四件事 ——
  * `get` / `replace` / `update` / `installSection(ctx, ns, schema, base, hooks)`，
- * 只是当官方 settings 不再提供动态命名空间时，这四件事由这里实现（文档落盘 + 数据面 endpoint）。
- * 于是 section 的业务逻辑、校验钩子、命令槽语义**一行都不用改**。
+ * 这四件事由这里实现（文档落盘 + 数据面 endpoint）。于是 section 的业务逻辑、校验钩子、
+ * 命令槽语义都不必知道"数据存在哪、界面怎么读写"。
  *
- * ### 与官方契约的对应关系（逐条对齐，别"顺手简化"）
+ * ### 语义（原样对齐官方 settings，别"顺手简化"）
  *
  * | 官方行为 | 这里 |
  * |---|---|
@@ -52,16 +53,21 @@ export interface SectionHooks {
 }
 
 /**
- * 各 section 需要的**那一小片**设置服务面。
- *
- * 官方 `SettingsProvider` 结构上满足它（`get` / `replace` / `update` / `installSection`），
- * 因此同一份 section 代码在两条路径上都能跑；本模块提供的是 0.1.7 那条实现。
+ * 这是各 section 需要的那**一小片**能力：读写一个命名空间 + 把它注册到数据面。
+ * 形状沿用官方 `SettingsProvider` 的历史语义（`get` / `replace` / `update` / `installSection`），
+ * 这样 section 的代码读起来仍是一条直路；区别只在"数据存在哪"。
  */
 export interface SectionSettings {
   /** 读当前生效值；没写过时返回 `undefined`（调用方自己回退到默认值）。 */
   get(ns: string): unknown
-  /** 整份替换。 */
-  replace(ns: string, value: Record<string, unknown>): Promise<void>
+  /**
+   * 整份替换。
+   *
+   * 参数是 `unknown`（不是 `Record<string, unknown>`）：写进来的是一份**文档**，
+   * 它的形状由调用方的 schema 与校验负责，这一层只负责落盘。收窄成对象类型只会逼调用方
+   * 在每一处写一次强制转换，而那等于把"形状由谁保证"这件事藏起来。
+   */
+  replace(ns: string, value: unknown): Promise<void>
   /** 深合并补丁。 */
   update(ns: string, patch: Record<string, unknown>): Promise<void>
   /** 注册命名空间到数据面（= 官方 `installSection`）。 */
@@ -87,10 +93,14 @@ interface Mounted {
 let installed: SectionSettings | undefined
 
 /**
- * 登记进程内使用的数据面版设置服务（由 `index.ts` 在装配时调用一次）。
- * @param settings - 待登记的实现。
+ * 登记进程内使用的数据面版设置服务（由 `index.ts` 在装配时调用一次，卸载时传 `undefined` 摘除）。
+ *
+ * 必须成对：登记了不摘除，下一个装配实例（测试里每个用例一个）会继承上一份已经失效的桥 ——
+ * 真机上表现为"重载插件后还读到上一份文档表"。这个坑是 2026-11-28 删旧宿主分支时，
+ * 一条反向测试当场抓出来的。
+ * @param settings - 待登记的实现；`undefined` 表示摘除。
  */
-export function installPlaneSettings(settings: SectionSettings): void {
+export function installPlaneSettings(settings: SectionSettings | undefined): void {
   installed = settings
 }
 

@@ -15,12 +15,10 @@
  */
 import Schema from '@deepseek-ai/schemastery'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SettingsProvider } from '@deepseek-ai/dsh-settings'
 
 import type { DocumentStore } from '../documents.js'
 import type { Log } from '../log.js'
-import { fallbackSettings } from '../plane-settings.js'
-import { supportsDynamicSections } from '../settings.js'
+import { fallbackSettings, type SectionSettings } from '../plane-settings.js'
 import { appendDiary, readDiary } from './diary.js'
 import type { EvolutionStateDoc } from './state.js'
 import { roomTextProblem, type WorkItem } from './room.js'
@@ -331,15 +329,15 @@ export interface EvolutionSection {
 
 /** 接线状态。 */
 interface SectionState {
-  settings?: SettingsProvider
+  bridge?: SectionSettings
   attached: boolean
 }
 
 /** 读命名空间当前值（装配路径没有兜底，包 try/catch）。 */
-function readDoc(settings: SettingsProvider | undefined): EvolutionDocument | undefined {
-  if (settings === undefined) return undefined
+function readDoc(bridge: SectionSettings | undefined): EvolutionDocument | undefined {
+  if (bridge === undefined) return undefined
   try {
-    const live = settings.get(EVOLUTION_NAMESPACE)
+    const live = bridge.get(EVOLUTION_NAMESPACE)
     return live === undefined || live === null ? undefined : (live as EvolutionDocument)
   } catch {
     return undefined
@@ -348,10 +346,10 @@ function readDoc(settings: SettingsProvider | undefined): EvolutionDocument | un
 
 /** 把投影写进命名空间（整份 replace：投影是重算结果）。 */
 function writeDoc(state: SectionState, log: Log, doc: EvolutionDocument): void {
-  const settings = state.settings
-  if (settings === undefined) return
+  const bridge = state.bridge
+  if (bridge === undefined) return
   try {
-    const pending = settings.replace(EVOLUTION_NAMESPACE, doc) as unknown
+    const pending = bridge.replace(EVOLUTION_NAMESPACE, doc) as unknown
     if (pending !== null && pending !== undefined && typeof (pending as Promise<unknown>).then === 'function') {
       void (pending as Promise<unknown>).catch((error: unknown) => log.warn('自进化工作台投影写入失败', error))
     }
@@ -453,7 +451,7 @@ export function installEvolutionSection(ctx: Context, log: Log, deps: EvolutionS
     // 传输有寿命：20 秒内没被取走就作废（否则那份 base64 会一直挂在文档里，每次推送都搬一遍）。
     const fresh = pendingTransfer !== undefined && Date.now() - pendingTransfer.at < 20_000 ? pendingTransfer : undefined
     const doc = project(deps, works, threads, fresh)
-    doc.notice = notice ?? (readDoc(state.settings)?.notice ?? '')
+    doc.notice = notice ?? (readDoc(state.bridge)?.notice ?? '')
     writeDoc(state, log, doc)
     // 传输只给一次：写进去就清掉，下次投影里不会再出现同一份字节。
     pendingTransfer = undefined
@@ -465,7 +463,7 @@ export function installEvolutionSection(ctx: Context, log: Log, deps: EvolutionS
    * 两步确认在客户端；这里只执行，并把结果写回通知 —— 不做"撤销"，打开就是打开了。
    */
   const consume = async (): Promise<void> => {
-    const request = readDoc(state.settings)?.request
+    const request = readDoc(state.bridge)?.request
     /**
      * 没有命令就**什么都不做**（尤其不要重投影）。
      *
@@ -562,8 +560,7 @@ export function installEvolutionSection(ctx: Context, log: Log, deps: EvolutionS
     await refresh(`你翻开了 ${request.value} 那天写的日记。`)
   }
 
-  ctx.inject(['settings'], (sctx) => {
-    const settings: SettingsProvider = sctx.settings
+  ctx.effect(() => {
     const hooks = {
       setSource: () => {},
       validate: () => {},
@@ -571,29 +568,17 @@ export function installEvolutionSection(ctx: Context, log: Log, deps: EvolutionS
         void consume()
       },
     }
-    const install = (provider: SettingsProvider): void => {
-      state.settings = provider
-      state.attached = true
-      void refresh()
+    const plane = fallbackSettings()
+    if (plane === undefined) {
+      log.error('自有数据面缺席：自进化工作台本次不可用（其余功能照常）。')
+      return () => {}
     }
-    // G-002：0.1.7+ 的 settings 没有动态命名空间 API —— 改挂自有数据面。
-    if (!supportsDynamicSections(settings)) {
-      const plane = fallbackSettings()
-      if (plane === undefined) {
-        log.error('当前 DSH 不提供 installSection，且自有数据面缺席：自进化工作台本次不可用（其余功能照常）。')
-        return
-      }
-      plane.installSection(ctx, EVOLUTION_NAMESPACE, EvolutionDocSchema, emptyEvolutionDocument(), hooks)
-      install(plane as unknown as SettingsProvider)
-      return () => {
-        state.settings = undefined
-        state.attached = false
-      }
-    }
-    settings.installSection(ctx, EVOLUTION_NAMESPACE, EvolutionDocSchema, emptyEvolutionDocument(), hooks)
-    install(settings)
+    plane.installSection(ctx, EVOLUTION_NAMESPACE, EvolutionDocSchema, emptyEvolutionDocument(), hooks)
+    state.bridge = plane
+    state.attached = true
+    void refresh()
     return () => {
-      state.settings = undefined
+      state.bridge = undefined
       state.attached = false
     }
   })
