@@ -21,8 +21,6 @@
 
 /** 精力的上下限。 */
 export const ENERGY_MAX = 100
-/** 一出生就是多少（不设 100：人不是满格醒来的）。 */
-export const ENERGY_START = 80
 /** 掉到这条线以下就该睡了。 */
 export const SLEEP_AT = 25
 /** 睡到这条线以上才算睡够。 */

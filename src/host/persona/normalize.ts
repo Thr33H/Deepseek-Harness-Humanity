@@ -11,7 +11,7 @@
 import { stripControlChars } from '../text.js'
 import { STANDARD_SECTION_TITLES } from './constants.js'
 import { ensureCoreFields, renameLegacySections } from './migrations.js'
-import type { IdentityCard, MutableLayer, MutableSection, PersonaDocument } from './types.js'
+import type { IdentityCard, MutableLayer, PersonaDocument } from './types.js'
 
 /**
  * 低风险规范化：去空白、剥控制字符、丢空项，并保持原有顺序。

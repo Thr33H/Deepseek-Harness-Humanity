@@ -9,7 +9,6 @@
  * （P-048 模块独立），那边关了或未就绪时读到 `undefined`，对应功能自动跳过。
  * @module humanity/deps
  */
-import type { HumanityConfig } from './config.js'
 import type { Clock } from './clock.js'
 import type { DocumentStore } from './documents.js'
 import type { EmotionDeps, EmotionModule } from './emotion/index.js'
@@ -23,7 +22,6 @@ import type { MemoryAbout } from './memory/constants.js'
 import type { MemoryModule } from './memory/index.js'
 import { MOOD_TONE } from './memory/constants.js'
 import type { PersonaDeps, PersonaModule } from './persona/index.js'
-import type { CompatState } from './preset-compat.js'
 import type { SettingsBridge } from './settings.js'
 import type { HumanityStore } from './store-schema.js'
 

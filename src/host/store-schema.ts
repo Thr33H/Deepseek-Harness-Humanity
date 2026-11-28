@@ -10,7 +10,7 @@ import { z } from 'zod'
 
 import type { EmotionTableHandle } from './emotion/store.js'
 import type { MemoryTableHandle } from './memory/store.js'
-import { DOCUMENTS_TABLE, DocumentRecordSchema, type DocumentStore } from './documents.js'
+import type { DocumentStore } from './documents.js'
 
 export type { DomainFacility, DomainSpec }
 

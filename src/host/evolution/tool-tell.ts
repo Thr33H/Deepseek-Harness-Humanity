@@ -10,7 +10,6 @@ import type { defineTool as defineToolType } from '@deepseek-ai/dsh-tools'
 
 import type { DocumentStore } from '../documents.js'
 import { TELL_MAX_CHARS } from './constants.js'
-import { dayKeyOf } from './state.js'
 import { canQueue, readTell, saveTell } from './tell.js'
 
 /** 工具名。 */
@@ -93,7 +92,6 @@ export function defineTellTool(defineTool: typeof defineToolType, deps: TellTool
       const documents = deps.documents()
       if (documents === undefined) return result(false, '存储还没就绪，这句话没有记下来。')
       const doc = readTell(documents)
-      const today = dayKeyOf(new Date().toISOString(), deps.timeZone())
       const verdict = canQueue(doc, {
         text: typeof args.text === 'string' ? args.text : '',
         show: typeof args.show === 'string' ? args.show : '',

@@ -46,17 +46,6 @@ export function stripControlChars(value: string): string {
 export const NEGATION_MARKERS = ['不', '别', '没', '无', '避免', '讨厌', '禁止', '拒绝', '莫', '勿'] as const
 
 /**
- * 去掉全部否定标记（用于判断"去掉否定后是不是同一件事"）。
- * @param text - 原始文本。
- * @returns 去掉否定标记后的文本。
- */
-export function withoutNegations(text: string): string {
-  let out = text
-  for (const marker of NEGATION_MARKERS) out = out.split(marker).join('')
-  return out
-}
-
-/**
  * 是否带否定。
  * @param text - 原始文本。
  * @returns 含任一否定标记时为 true。

@@ -41,9 +41,6 @@ import type { MemoryStore } from './store.js'
 import { unfolded } from './tiers.js'
 import type { MemoryRecord } from './types.js'
 
-/** 一天多少毫秒。 */
-const DAY_MS = 24 * 60 * 60 * 1000
-
 /**
  * 归拢的提示词：只要形状，不要判断标准。
  *

@@ -22,7 +22,6 @@ import {
   deliverToAgent,
   inspectRoom,
   taskFields,
-  waitAgentIdle,
 } from './room.js'
 
 /** 安静多久才算"她闲下来了"（秒）。 */
@@ -51,11 +50,6 @@ export function isIdle(sessionId: string, now = Date.now()): boolean {
   const last = lastActivity.get(sessionId)
   if (last === undefined) return true
   return now - last >= IDLE_SECONDS * 1000
-}
-
-/** 只用于测试：清掉记着的活动。 */
-export function resetActivity(): void {
-  lastActivity.clear()
 }
 
 /** 一条通道的种类。 */
@@ -181,40 +175,6 @@ export async function sendViaCard(
     }
   }
   return deliverToAgent(deps, sessionId, prompt, options.timeoutMs ?? 180_000)
-}
-
-/**
- * 读一张卡片最近一次投递的时刻（毫秒）。
- * @param service - 调度服务。
- * @param taskId - 卡片 id。
- * @returns 时刻；从没投过时 `undefined`。
- */
-async function lastDeliveryOf(
-  service: { view(request: { id: string }): Promise<unknown> },
-  taskId: string,
-): Promise<number | undefined> {
-  try {
-    const task = (await service.view({ id: taskId })) as
-      | { lastDelivery?: { deliveredAt?: unknown } }
-      | undefined
-    const at = task?.lastDelivery?.deliveredAt
-    if (typeof at !== 'string') return undefined
-    const ms = Date.parse(at)
-    return Number.isFinite(ms) ? ms : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/**
- * 等一会儿。
- * @param ms - 毫秒。
- */
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const timer = setTimeout(resolve, ms) as unknown as { unref?: () => void }
-    timer.unref?.()
-  })
 }
 
 /**

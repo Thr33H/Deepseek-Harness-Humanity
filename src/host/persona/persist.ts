@@ -9,7 +9,6 @@
  */
 import type { SettingsProvider } from '@deepseek-ai/dsh-settings'
 
-import type { Log } from '../log.js'
 import { PERSONA_NAMESPACE } from './section.js'
 import type { PersonaDocument, WriteSource } from './types.js'
 

@@ -26,7 +26,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { defineTool as defineToolType } from '@deepseek-ai/dsh-tools'
 
 import type { DocumentStore } from '../documents.js'
-import { createLlmAccess } from '../llm.js'
 import { loadOptional } from '../optional.js'
 import {
   appendDiary,
@@ -40,13 +39,12 @@ import {
   type DayMaterial,
   type DiaryEntry,
 } from './diary.js'
-import { capabilityLines, describeCapabilities, toolNamesOf, visibleToolDefinitions, visibleToolNames } from './capabilities.js'
+import { capabilityLines, describeCapabilities, visibleToolNames } from './capabilities.js'
 import { channelAlive, ensureChannel, noteActivity, sendViaCard, sessionIdle } from './delivery.js'
 import { settleWakeState, sleepGapSeconds } from './lifecycle.js'
 import { installEvolutionSection, type GrowView } from './section.js'
 import type { Log } from '../log.js'
 import {
-  afterWake,
   clockTextOf,
   dayKeyOf,
   EMPTY_NOTES,
@@ -84,14 +82,12 @@ import {
 import {
   BUSY_CHECK_MS,
   BUSY_QUIET_MINUTES,
-  COLLECT_DELAY_SECONDS,
   DAY_BOUNDARY_CHECK_MS,
   NOTES_MAX_LINES,
   RETRY_ARM_AFTER_MS,
   SEEN_LIMIT,
   TALK_LINE_CHARS,
   TALK_MAX_LINES,
-  TELL_DELAY_SECONDS,
   WAKE_MARKER,
 } from './constants.js'
 import { buildTellPrompt, canDeliver, readTell, saveTell, unreadOf } from './tell.js'
@@ -101,13 +97,9 @@ import { presetOfAgent } from '../agent-scope.js'
 import { HUMANITY_PRESET_ID } from '../presets.js'
 import {
   drainPoints,
-  minutesToWake,
   settleEnergy,
-  SLEEP_AT,
   shouldSleep,
-  startsSleeping,
   tokensTodayOf,
-  WAKE_COST,
   weightedTokens,
   type TokenUsageLike,
 } from './energy.js'
@@ -224,12 +216,6 @@ function userSaidOf(message: unknown): string {
   const source = (message as { source?: { kind?: unknown } } | undefined)?.source
   if (source?.kind !== 'user') return ''
   return textOf(message)
-}
-
-/** 一句话截到固定长度（材料是摘要，不是存档）。 */
-function clip(text: string, limit: number): string {
-  const clean = text.replace(/\s+/g, ' ').trim()
-  return clean.length <= limit ? clean : clean.slice(0, limit)
 }
 
 /** 这条消息是不是"她自己的时间"那一条（导出给测试：醒来判据写错会让你的提醒也算她醒来）。 */
@@ -672,8 +658,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
   let notesQueue: Promise<void> = Promise.resolve()
   /** 这一轮醒来她调了几次工具（醒来结算时写进状态并清零）。 */
   let roomToolUses = 0
-  /** 上一次自评的结果（写进状态，用来分辨"没感觉"与"这条路坏了"）。 */
-  let lastAppraise = ''
   /**
    * 本进程起来的时刻。
    *
@@ -748,8 +732,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
   const pushHers = (line: string): void => appendNote('hers', line)
   /** 你们的对话（沉浸会话里这一天说过的话）。 */
   const pushTalk = (line: string): void => appendNote('talk', line)
-  /** 后台模型调用口（收账用）。 */
-  const llm = createLlmAccess(ctx, log)
   /** 还没落盘的 token 消耗（攒成一次写入）。 */
   let pendingTokens = 0
   /**
@@ -1101,12 +1083,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     seenBuffer = ''
     if (seen.trim() !== '' && deps.appraiseOwn !== undefined) {
       try {
-        const result = await deps.appraiseOwn(seen)
-        // 把这次自评的结果记下来：`no-feeling` 与"这条路坏了"必须分得开（日志看不见）。
-        lastAppraise =
-          result === undefined
-            ? 'skipped'
-            : `${result.kind}:${result.count}:${result.targets.join(',')}`
+        await deps.appraiseOwn(seen)
       } catch (error) {
         // 评估失败只影响这一次的感受，不影响她的日子。
         log.warn('自评失败（这一段没有产生情绪）', error)

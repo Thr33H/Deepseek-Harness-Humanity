@@ -100,17 +100,6 @@ export const TELL_DOC_KEY = 'humanity-evolution-tell'
 /** 她想说的那句话最多多少字（太长就不是"一句话"了）。 */
 export const TELL_MAX_CHARS = 300
 
-/** 送出去之后隔多久才真正出现在会话里（秒）：调度服务的最小粒度是 60 秒。 */
-export const TELL_DELAY_SECONDS = 60
-
-/**
- * 收账那条"该写日记了"投出去之前的等待（秒）。
- *
- * 为什么不是立刻：刚投完一次唤醒就紧接一条，读起来像连珠炮；留一点间隔，
- * 她这一轮就算还在收尾也来得及。
- */
-export const COLLECT_DELAY_SECONDS = 30
-
 /**
  * 跨天检查的间隔（毫秒）。
  *

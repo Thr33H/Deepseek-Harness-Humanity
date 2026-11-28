@@ -13,8 +13,6 @@
  */
 import Schema from '@deepseek-ai/schemastery'
 
-import { MEMORY_ABOUTS, MEMORY_CERTAINTIES, MEMORY_TIERS } from './constants.js'
-
 /** 命名空间名（客户端按它读；改名等于两边失联）。 */
 export const MEMORY_NAMESPACE = 'humanity-memory'
 
@@ -188,10 +186,3 @@ export function emptyMemoryDocument(): MemoryDocument {
     lastRecall: { at: '', cue: '', items: [] },
   } as MemoryDocument
 }
-
-/** 词表转出去给客户端做校验用（客户端不 import 宿主的 store）。 */
-export const MEMORY_VOCAB = {
-  about: MEMORY_ABOUTS,
-  certain: MEMORY_CERTAINTIES,
-  tier: MEMORY_TIERS,
-} as const

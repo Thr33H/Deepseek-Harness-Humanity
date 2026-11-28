@@ -13,7 +13,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 
-import { Config, type HumanityConfig } from './config.js'
+import type { HumanityConfig } from './config.js'
 import { installClock, type Clock } from './clock.js'
 import { installDataPlane } from './data-plane.js'
 import type { DocumentStore } from './documents.js'
