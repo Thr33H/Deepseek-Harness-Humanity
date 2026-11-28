@@ -487,11 +487,11 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      * "手上还没做完的事"就凭空空了 —— 那是她自己的线索账，不是做完的成品。
      */
     const fromDir = state.roomDir !== '' ? state.roomDir : (legacyRoomDirOf(roomDeps) ?? '')
-    await carryRoomFile(roomDeps, THREADS_FILE, fromDir, dir)
+    await carryRoomFile(THREADS_FILE, fromDir, dir)
     // 当天那份全量记录也带过去：不然换了房，她今天前半天的记录就留在了旧目录里。
-    await carryRoomFile(roomDeps, dayLogFileName(dayKeyOf(now, deps.timeZone())), fromDir, dir)
+    await carryRoomFile(dayLogFileName(dayKeyOf(now, deps.timeZone())), fromDir, dir)
     // 刚写的那本日记（如果她已经写好了）：换房不该让她今天这一篇失踪。
-    await carryRoomFile(roomDeps, diaryFileName(dayKeyOf(now, deps.timeZone())), fromDir, dir)
+    await carryRoomFile(diaryFileName(dayKeyOf(now, deps.timeZone())), fromDir, dir)
     /**
      * 她正在写的这一天也要跟着过去。
      *
@@ -500,7 +500,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      */
     if (state.settling !== '') {
       for (const name of [materialFileName(state.settling), diaryFileName(state.settling)]) {
-        await carryRoomFile(roomDeps, name, fromDir, dir)
+        await carryRoomFile(name, fromDir, dir)
       }
     }
     roomHandle?.dispose?.()
@@ -916,7 +916,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
               'collect',
               state.roomSessionId,
               buildCollectPrompt(
-                state.settling,
                 materialFileName(state.settling),
                 diaryFileName(state.settling),
                 deps.userName?.() ?? '',
@@ -1622,7 +1621,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       roomDeps,
       'collect',
       state.roomSessionId,
-      buildCollectPrompt(date, pathOf(materialName), pathOf(diaryName), deps.userName?.() ?? '', pathOf(dayLogFileName(date))),
+      buildCollectPrompt(pathOf(materialName), pathOf(diaryName), deps.userName?.() ?? '', pathOf(dayLogFileName(date))),
       deps.timeZone(),
     )
     if (!channel.ok) {
@@ -1821,7 +1820,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       const dir = roomDirOf(roomDeps)
       const pathOf = (name: string): string => (dir === undefined ? name : `${dir}/${name}`)
       const prompt = buildCollectPrompt(
-        gatedState.settling,
         pathOf(materialFileName(gatedState.settling)),
         pathOf(diaryFileName(gatedState.settling)),
         deps.userName?.() ?? '',

@@ -578,11 +578,11 @@ test('搬家时把"正在写的这一天"带过去（材料与日记文件），
     await mkdir(fromDir, { recursive: true })
     await writeFile(path.join(fromDir, '日记材料-2026-11-26.md'), '材料', 'utf8')
 
-    assert.equal(await carryRoomFile(deps, '日记材料-2026-11-26.md', fromDir, toDir), true)
-    assert.equal(await carryRoomFile(deps, 'diary-2026-11-26.md', fromDir, toDir), false, '还没有的东西不算失败')
+    assert.equal(await carryRoomFile('日记材料-2026-11-26.md', fromDir, toDir), true)
+    assert.equal(await carryRoomFile('diary-2026-11-26.md', fromDir, toDir), false, '还没有的东西不算失败')
     assert.equal(await readFile(path.join(toDir, '日记材料-2026-11-26.md'), 'utf8'), '材料', '内容要原样过去')
     assert.equal(await readFile(path.join(fromDir, '日记材料-2026-11-26.md'), 'utf8'), '材料', '旧目录里的原件不删')
-    assert.equal(await carryRoomFile(deps, '../x.md', fromDir, toDir), false, '路径花招要拒')
+    assert.equal(await carryRoomFile('../x.md', fromDir, toDir), false, '路径花招要拒')
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

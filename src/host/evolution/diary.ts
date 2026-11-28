@@ -155,7 +155,6 @@ export function materialFileName(date: string): string {
  *
  * 与醒来词同一个纪律：先交代处境（只有她自己），再说材料在哪、写到哪，
  * 然后交还给她 —— 写多长、写成什么样，都是她的事。
- * @param date - 哪一天（她的时区）。
  * @param materialName - 材料文件名。
  * @param diaryName - 日记文件名。
  * @param userName - 对方的称呼（空串写"对方"）。
@@ -163,7 +162,6 @@ export function materialFileName(date: string): string {
  * @returns 投递正文。
  */
 export function buildCollectPrompt(
-  date: string,
   materialName: string,
   diaryName: string,
   userName = '',

@@ -655,14 +655,12 @@ function workspaceTitleOf(dir: string): string {
  * 为什么需要：她"正在写的那一天"有两份文件在房间里 —— 材料（插件写的）和她写的日记。
  * 房间一换目录，这两份就留在旧目录里，收账会以为"还没写"，她白写一遍、或者这一天就丢了。
  * 所以搬房间时把它们**复制**过去；旧目录里的原件不动（她那边的东西一律不删）。
- * @param deps - 外部事实。
  * @param name - 顶层文件名（不许带路径）。
  * @param fromDir - 旧目录。
  * @param toDir - 新目录。
  * @returns 带过去了为 `true`；旧目录里没有这个文件也算成功（没什么要带的）。
  */
 export async function carryRoomFile(
-  deps: RoomDeps,
   name: string,
   fromDir: string,
   toDir: string,

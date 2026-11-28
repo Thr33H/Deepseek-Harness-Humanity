@@ -98,7 +98,7 @@ test('文件名按日期来（她自己要找得到）', () => {
 })
 
 test('收账投递：称呼走数据，两件事说清，写作纪律还在', () => {
-  const prompt = buildCollectPrompt('2026-11-26', '日记材料-2026-11-26.md', 'diary-2026-11-26.md', '囡囡')
+  const prompt = buildCollectPrompt('日记材料-2026-11-26.md', 'diary-2026-11-26.md', '囡囡')
   assert.match(prompt, /\[收账\]/, '带标记，好认')
   assert.match(prompt, /不是囡囡在说话/, '先拆穿误认：不然她以为对方来了')
   assert.match(prompt, /不用回话/, '说清不必回话')
@@ -108,21 +108,23 @@ test('收账投递：称呼走数据，两件事说清，写作纪律还在', ()
   assert.match(prompt, /心里冒出来的话/, '写作纪律：一句当时的心里话')
   assert.match(prompt, /不要总结这一天/, '写作纪律：别写成周报')
   assert.match(prompt, /不要编/, '写作纪律：不编')
+})
 
 test('收账提示词：给了当天全量记录，就让她自己检索（grep / 分段 read）', () => {
-  const prompt = buildCollectPrompt('2026-11-27', '日记材料-2026-11-27.md', 'diary-2026-11-27.md', '先生', '今天-2026-11-27.md')
+  const prompt = buildCollectPrompt('日记材料-2026-11-27.md', 'diary-2026-11-27.md', '先生', '今天-2026-11-27.md')
   assert.match(prompt, /全部记录在 `今天-2026-11-27\.md`/)
   assert.match(prompt, /grep/)
   assert.match(prompt, /摘要 `日记材料-2026-11-27\.md`/)
 })
 
 test('收账提示词：没有全量记录时退回只读摘要（老部署不该崩）', () => {
-  const prompt = buildCollectPrompt('2026-11-27', '日记材料-2026-11-27.md', 'diary-2026-11-27.md', '先生')
+  const prompt = buildCollectPrompt('日记材料-2026-11-27.md', 'diary-2026-11-27.md', '先生')
   assert.match(prompt, /`read` 打开 日记材料-2026-11-27\.md/)
   assert.doesNotMatch(prompt, /grep/)
 })
 
-  const plain = buildCollectPrompt('2026-11-26', 'a.md', 'b.md')
+test('没设称呼时退回"对方"', () => {
+  const plain = buildCollectPrompt('a.md', 'b.md')
   assert.match(plain, /不是对方在说话/, '没设称呼就用"对方"')
 })
 
