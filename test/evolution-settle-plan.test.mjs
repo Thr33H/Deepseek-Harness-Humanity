@@ -196,18 +196,36 @@ test('材料本子：什么都没存过时读成空本子（不炸）', () => {
 })
 
 test('她没写的那一天：提醒投出去过、跨天之后要翻篇（否则提醒每 5 分钟响一次）', () => {
-  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-26', harvested: false, delivered: false }), 'wait')
-  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-27', harvested: false, delivered: true }), 'close')
-  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-27', harvested: true, delivered: true }), 'harvested')
-  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-26', harvested: true, delivered: false }), 'harvested')
+  const now = '2026-11-27T08:00:00.000Z'
+  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-26', harvested: false, deliveredAt: '', now }), 'wait')
+  // 投出去 3 小时、那天已过去：还在写作窗口里。
+  assert.equal(
+    decideSettling({ settling: '2026-11-26', today: '2026-11-27', harvested: false, deliveredAt: '2026-11-27T05:00:00.000Z', now }),
+    'wait',
+  )
+  // 投出去 7 小时、还是没写：翻篇。
+  assert.equal(
+    decideSettling({ settling: '2026-11-26', today: '2026-11-27', harvested: false, deliveredAt: '2026-11-27T01:00:00.000Z', now }),
+    'close',
+  )
+  assert.equal(decideSettling({ settling: '2026-11-26', today: '2026-11-27', harvested: true, deliveredAt: '', now }), 'harvested')
 })
 
-test('2026-11-28 真机 bug：跨半夜收账（settling 是昨天）而提醒还没投出去 —— 不许翻篇', () => {
-  // 那天刚写完材料、卡片刚建好，提醒由心跳在她空闲时补投（≤60 秒）。
-  // 这时候判"翻篇"= 删掉卡片、她永远收不到「写吧」，那一天白白没了。
-  assert.equal(decideSettling({ settling: '2026-11-27', today: '2026-11-28', harvested: false, delivered: false }), 'wait')
-  // 投出去过之后，跨天按老规矩翻篇。
-  assert.equal(decideSettling({ settling: '2026-11-27', today: '2026-11-28', harvested: false, delivered: true }), 'close')
-  // 久到明显不正常（房间没了 / 卡片建不起来）：认输翻篇，别把日子卡死。
-  assert.equal(decideSettling({ settling: '2026-11-24', today: '2026-11-28', harvested: false, delivered: false }), 'close')
+test('2026-11-28 真机 bug：跨半夜收账（settling 是昨天）—— 投递前不许翻篇，投递后要给够写作窗口', () => {
+  const now = '2026-11-28T10:42:00.000Z'
+  // ① 提醒还没投出去：不许判死（否则卡片被删、她永远收不到「写吧」）。
+  assert.equal(decideSettling({ settling: '2026-11-27', today: '2026-11-28', harvested: false, deliveredAt: '', now }), 'wait')
+  // ② 刚投出去 2 分钟、她正在写：更不许判死（第一版就是这样把她打断的）。
+  assert.equal(
+    decideSettling({ settling: '2026-11-27', today: '2026-11-28', harvested: false, deliveredAt: '2026-11-28T10:40:00.000Z', now }),
+    'wait',
+  )
+  // ③ 投出去 8 小时还没写：认输翻篇，别把日历卡死。
+  assert.equal(
+    decideSettling({ settling: '2026-11-27', today: '2026-11-28', harvested: false, deliveredAt: '2026-11-28T02:00:00.000Z', now }),
+    'close',
+  )
+  // ④ 从没投出去、且久到明显不正常（房间没了 / 卡片建不起来）：也要认输。
+  assert.equal(decideSettling({ settling: '2026-11-24', today: '2026-11-28', harvested: false, deliveredAt: '', now }), 'close')
 })
+

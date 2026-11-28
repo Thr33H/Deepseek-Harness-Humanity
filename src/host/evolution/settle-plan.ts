@@ -66,6 +66,16 @@ export type SettlingStep = 'harvested' | 'wait' | 'close'
 const STALE_DAYS = 2
 
 /**
+ * 提醒投出去之后，给她多久写。
+ *
+ * 为什么按"投递之后过了多久"判、而不按"是不是还在那一天"判（2026-11-28 真机连抓两次）：
+ * 跨半夜收账会把 `settling` 写成**昨天**，于是"不是今天"从投出去那一刻起就成立——
+ * 第一版因此在她还没收到提醒时就翻篇；第二版让她收到提醒，但两分钟后又翻篇，
+ * 而她那会儿正在写。日历日是"哪一天"，不是"她还有没有时间"，这两件事必须分开算。
+ */
+const GRACE_HOURS = 6
+
+/**
  * 两个 `YYYY-MM-DD` 之间差几天（按 UTC 解析；任一个解析不出来就当作"太久"）。
  * @param from - 较早的那天。
  * @param to - 较晚的那天。
@@ -79,8 +89,21 @@ function daysBetween(from: string, to: string): number {
 }
 
 /**
+ * 两个时刻相差几小时（解析失败按"很久"算）。
+ * @param from - 起点（ISO）。
+ * @param to - 终点（ISO）。
+ * @returns 小时数；解析失败时返回 `Infinity`。
+ */
+function hoursBetween(from: string, to: string): number {
+  const a = Date.parse(from)
+  const b = Date.parse(to)
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return Number.POSITIVE_INFINITY
+  return (b - a) / 3_600_000
+}
+
+/**
  * 判一次"等她写"的下一步。
- * @param input - 等的是哪一天、今天是哪一天、她写好了没有、**提醒投出去了没有**。
+ * @param input - 等的是哪一天、今天是哪一天、她写好了没、提醒什么时候投出去的、现在几点。
  * @returns 下一步（见 `SettlingStep`）。
  */
 export function decideSettling(input: {
@@ -88,23 +111,27 @@ export function decideSettling(input: {
   today: string
   harvested: boolean
   /**
-   * 那条「该写日记了」真的投到她面前过没有（`collectAt` 有值 = 投过）。
+   * 那条「该写日记了」投出去的时刻（`collectAt`；空串 = 从没投出去）。
    *
-   * 为什么必须参与判定（2026-11-28 真机抓到的 bug）：跨半夜收账会把 `settling` 写成**昨天**，
+   * 为什么这一条必须参与判定（2026-11-28 真机抓到的 bug）：跨半夜收账会把 `settling` 写成**昨天**，
    * 而旧规则只看"不是今天 ⇒ 翻篇"，于是收账刚写完材料、提醒还没投出去就被判死 ——
    * 卡片被删、她永远收不到那句话，那一天就白白没了。
    */
-  delivered: boolean
+  deliveredAt: string
+  /** 现在（ISO 8601）。 */
+  now: string
 }): SettlingStep {
   if (input.harvested) return 'harvested'
   if (input.settling === input.today) return 'wait'
-  // 提醒真的送到过她面前：那一天已经过去，翻篇。
-  if (input.delivered) return 'close'
-  /**
-   * 一次都没投出去：**继续等**，让心跳在她空闲时补投。
-   * 只有久到明显不正常（房间没了、卡片建不起来）才认输翻篇。
-   */
-  return daysBetween(input.settling, input.today) > STALE_DAYS ? 'close' : 'wait'
+  if (input.deliveredAt === '') {
+    /**
+     * 一次都没投出去：**继续等**，让心跳在她空闲时补投。
+     * 只有久到明显不正常（房间没了、卡片建不起来）才认输翻篇。
+     */
+    return daysBetween(input.settling, input.today) > STALE_DAYS ? 'close' : 'wait'
+  }
+  // 投出去过：给她一个真正的写作窗口，过了才翻篇。
+  return hoursBetween(input.deliveredAt, input.now) >= GRACE_HOURS ? 'close' : 'wait'
 }
 
 /** 把一个时刻写成"11-25 10:17"（按她的时区；写不出来时退回原文）。 */
