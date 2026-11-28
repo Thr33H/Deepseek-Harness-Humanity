@@ -93,6 +93,7 @@ import {
 import { buildTellPrompt, canDeliver, readTell, saveTell, unreadOf } from './tell.js'
 import { renameSession, type TitleSeam } from './title.js'
 import { defineTellTool } from './tool-tell.js'
+import { createDailyClose } from './daily-close.js'
 import { createUsageTracker } from './usage.js'
 import { presetOfAgent } from '../agent-scope.js'
 import { HUMANITY_PRESET_ID } from '../presets.js'
@@ -710,6 +711,25 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
    * 就不能断言"她没开口" —— 那一天的材料也许根本没被记下来。
    */
   const startedAt = new Date().toISOString()
+  /**
+   * 收账口：一天结束之后把这一天交给她（判断与写盘都在 `daily-close.ts`）。
+   *
+   * 这里只接三根线：房间外部事实、工作台刷新、以及"同一时刻只跑一次"的标记。
+   */
+  const close = createDailyClose({
+    documents: deps.documents,
+    timeZone: () => deps.timeZone(),
+    userName: () => deps.userName?.() ?? '',
+    grow: deps.grow,
+    roomDeps,
+    log,
+    refresh: () => void section.refresh(),
+    startedAt,
+    isSettling: () => runtime.settlingDay,
+    setSettling: (value: boolean) => {
+      runtime.settlingDay = value
+    },
+  })
 
   /**
    * 材料写入的排队口。
@@ -754,7 +774,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       if (!sameDay && book.day !== '' && !isEmptyNotes(book)) {
         const closing = book.day
         const material: DayMaterial = { hers: [...book.hers], talk: [...book.talk] }
-        void settleDayFor(closing, now, material).catch((error: unknown) => {
+        void close.settleDayFor(closing, now, material).catch((error: unknown) => {
           log.warn(`跨午夜收账失败（${closing}）`, error)
         })
       }
@@ -811,9 +831,9 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     log,
     settle: (state, at) => settleAt(state, at),
     onExhausted: (at, documents) => {
-      void settleDay(at).catch((error: unknown) => {
+      void close.settleDay(at).catch((error: unknown) => {
         log.warn('睡前收账失败（这一天没有日记）', error)
-        void noteSettleError(documents, error instanceof Error ? error.message : String(error))
+        void close.noteSettleError(documents, error instanceof Error ? error.message : String(error))
       })
     },
   })
@@ -907,7 +927,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
        * 等于打断她写日记。写好（或这一天放弃）之后自然恢复。
        */
       if (state.settling !== '') {
-        const harvested = await harvestDiary(documents, state.settling)
+        const harvested = await close.harvestDiary(documents, state.settling)
         const today = dayKeyOf(now, deps.timeZone())
         const step = decideSettling({ settling: state.settling, today, harvested })
         if (step === 'harvested') {
@@ -921,7 +941,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
            * 每看一次就重新收账、把 `collectAt` 清掉，于是提醒每 5 分钟响一次，永远不结束
            * （"无日记也是一天"是用户 2026-11-26 的口径，那就不该把这一天吊在这儿）。
            */
-          await closeUnwrittenDay(documents, state.settling, now)
+          await close.closeUnwrittenDay(documents, state.settling, now)
           state = readState(documents)
         } else {
           /**
@@ -957,9 +977,9 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
        * 就已经低于底线（状态是上一轮存下的），重启时只会标记睡下、不写日记。
        */
       if (raw.sleepingSince === '' && state.sleepingSince !== '') {
-        void settleDay(now).catch((error: unknown) => {
+        void close.settleDay(now).catch((error: unknown) => {
           log.warn('睡前收账失败（这一天没有日记）', error)
-          void noteSettleError(documents, error instanceof Error ? error.message : String(error))
+          void close.noteSettleError(documents, error instanceof Error ? error.message : String(error))
         })
       }
       // 房间必须先有：这个部署的调度服务不能自己创建会话（真机报错见 `room.ts` 的说明）。
@@ -1046,7 +1066,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
        */
       const promised = state.nextAt !== '' && Number.isFinite(Date.parse(state.nextAt)) && Date.parse(state.nextAt) > Date.parse(now)
       const nextAt = promised ? state.nextAt : gap === undefined ? '' : new Date(Date.parse(now) + gap * 1000).toISOString()
-      const unseen = unnoticedDiary(documents)
+      const unseen = close.unnoticedDiary(documents)
       const wakePrompt = buildWakePrompt(
         nextAt === '' ? now : nextAt,
         timeZone,
@@ -1078,7 +1098,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         lastAttemptAt: now,
       })
       // 这一轮唤醒词里已经带上"日记被翻过"的提醒，她从现在起就知道了。
-      await markNoticed(documents, unseen, now)
+      await close.markNoticed(documents, unseen, now)
       log.info(`${reason}：她下一次醒来 ${nextAt === '' ? '（今天不再醒）' : nextAt}`)
     } finally {
       runtime.arming = false
@@ -1119,9 +1139,9 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     const settlement = settleWakeState({ state: readState(documents), at, timeZone, rhythm: deps.wake() })
     const after = settlement.state
     if (settlement.fellAsleep) {
-      void settleDay(at).catch((error: unknown) => {
+      void close.settleDay(at).catch((error: unknown) => {
         log.warn('睡前收账失败（这一天没有日记）', error)
-        void noteSettleError(documents, error instanceof Error ? error.message : String(error))
+        void close.noteSettleError(documents, error instanceof Error ? error.message : String(error))
       })
     }
     /**
@@ -1149,7 +1169,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      */
     const nextAt = new Date(Date.parse(at) + gap * 1000).toISOString()
     // 提醒已经进下一次唤醒词：从现在起她知道这件事了（不再天天念）。
-    await markNoticed(documents, unnoticedDiary(documents), at)
+    await close.markNoticed(documents, close.unnoticedDiary(documents), at)
     // 这一轮的"上次"已经用掉了：她马上会产出新的。
     runtime.lastSaid.delete(after.roomSessionId)
     await saveState(documents, {
@@ -1429,7 +1449,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       if (typed?.type === 'turn/end' && documents !== undefined && sessionId !== '' && sessionId === roomSessionId) {
         const waiting = readState(documents).settling
         if (waiting !== '') {
-          void harvestDiary(documents, waiting).catch((error: unknown) => {
+          void close.harvestDiary(documents, waiting).catch((error: unknown) => {
             log.warn(`${waiting} 的日记没能收进档案（下一轮再试）`, error)
           })
         }
@@ -1443,275 +1463,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       log.warn('读到一条用量但没能记账（不影响这一轮）', error)
     }
   })
-
-  /**
-   * 还没被她发现的"被翻过"的日记。
-   *
-   * 她只会在自己重读那一天时才发现 —— 所以这条提醒每次醒来都给一次，直到她"知道"为止；
-   * 排进下一次唤醒词之后才算她知道（`noticedAt`），不会天天念同一件事。
-   * @param documents - 文档表。
-   * @returns 需要提醒的条目。
-   */
-  const unnoticedDiary = (documents: DocumentStore): DiaryEntry[] =>
-    readDiary(documents).filter((entry) => entry.openedAt !== '' && entry.noticedAt === '')
-
-  /**
-   * 把"她已经知道了"记下来（只在她拿到下一次唤醒词之后调用）。
-   * @param documents - 文档表。
-   * @param entries - 这次提醒到的那几篇。
-   * @param at - 提醒的时刻。
-   */
-  const markNoticed = async (documents: DocumentStore, entries: readonly DiaryEntry[], at: string): Promise<void> => {
-    for (const entry of entries) {
-      try {
-        await appendDiary(documents, { ...entry, noticedAt: at })
-      } catch (error) {
-        log.warn('没能记下"她知道了日记被翻过"（下一次会再提一次）', error)
-      }
-    }
-  }
-
-  /**
-   * 记下（或清掉）收账失败的原因。
-   *
-   * 为什么不能只写日志：插件日志进不了 `docker logs`，一篇没写成的日记会完全没有痕迹；
-   * 写进状态文档，工作台与我都读得到。
-   * @param documents - 文档表。
-   * @param message - 原因；空串表示清掉。
-   */
-  const noteSettleError = async (documents: DocumentStore, message: string): Promise<void> => {
-    try {
-      if (readState(documents).lastSettleError === message) return
-      await saveState(documents, { ...readState(documents), lastSettleError: message })
-    } catch (error) {
-      log.warn('没能记下收账失败的原因', error)
-    }
-  }
-
-  /**
-   * 收账（针对**某一天**的材料）。
-   *
-   * 为什么要把"哪一天"和"材料"显式传进来：跨午夜时昨天的材料必须按**昨天**收掉，
-   * 而不是等到"她睡下"——她可能整夜都不够累、也没到次数上限，那一天就那么没了。
-   * 真机 2026-11-24：她当晚醒了 15 次，最后 23:18 那次到顶睡下，第二天 08:00 醒；
-   * 结果日记是空的，而错误字段也是空的 —— 说明它在某个"静默提前返回"里退出了。
-   * @param date - 哪一天（YYYY-MM-DD）。
-   * @param at - 拿什么时刻当"写下来的时刻"。
-   * @param material - 那天的两栏材料（调用方给快照，避免被清空影响）。
-   */
-  const settleDayFor = async (date: string, at: string, material: DayMaterial): Promise<void> => {
-    const documents = deps.documents()
-    if (documents === undefined) return
-    /**
-     * 同一时刻只写一次。
-     *
-     * 收账现在有多条入口（醒来判定 / 聊天耗尽 / 重排发现 / 跨午夜收尾），它们可能在同一分钟内撞上；
-     * 「已经写过就跳过」是写盘之后才成立的判断，两个并发调用会**都**通过检查、都调一次模型。
-     */
-    if (runtime.settlingDay) {
-      // 同一时刻另一次收账正在跑：那一次会写日记，这次跳过是正常行为，不该记成失败。
-      log.info(`收账撞车（${date}）：另一条入口正在收，这一次跳过`)
-      return
-    }
-    runtime.settlingDay = true
-    try {
-      await settleDayOnce(date, at, material)
-    } finally {
-      runtime.settlingDay = false
-    }
-  }
-
-  /**
-   * 按"现在"给她收账：先判定该收哪一天，再交给那一天去收。
-   *
-   * 为什么不在这里自己比日期：跨过午夜时"今天"与"手上材料属于哪天"会不一样。
-   * 原来这里是一句静默的 `return` —— 于是昨天那篇日记既没写、也没留下原因（真机 2026-11-24）。
-   * 现在判定统一交给 `decideSettle`（纯函数，每条分支都有用例），这里只负责把结果落到位。
-   * @param at - 睡下的时刻。
-   */
-  const settleDay = async (at: string): Promise<void> => {
-    const documents = deps.documents()
-    if (documents === undefined) return
-    const timeZone = deps.timeZone()
-    const book = readNotes(documents)
-    const plan = decideSettle({
-      today: dayKeyOf(at, timeZone),
-      notesDay: book.day,
-      notesCount: noteCountOf(book),
-      writtenDates: readDiary(documents).map((entry) => entry.date),
-      startedAt,
-      startedDay: dayKeyOf(startedAt, timeZone),
-      timeZone,
-    })
-    if (plan.kind === 'done') return
-    if (plan.kind === 'cannot') {
-      await noteSettleError(documents, plan.reason)
-      return
-    }
-    await settleDayFor(plan.date, at, { hers: [...book.hers], talk: [...book.talk] })
-  }
-
-  /**
-   * 收账的实体（只由 `settleDayFor` 调用一次）。
-   * @param date - 哪一天。
-   * @param at - 写下来的时刻。
-   * @param material - 那天的两栏材料。
-   */
-  const settleDayOnce = async (date: string, at: string, material: DayMaterial): Promise<void> => {
-    const documents = deps.documents()
-    if (documents === undefined) return
-    const state = readState(documents)
-    /**
-     * 这一天**已经交给她了**（材料写好、提醒也交代过了）：不要再收一遍。
-     *
-     * 再看一遍会重新写材料、把 `collectAt` 清空 —— 那等于"提醒又没发过"，
-     * 于是同一天被反复提醒（跨天之后甚至每 5 分钟一次）。收账只做一次，等她写或者翻篇。
-     */
-    if (state.settling === date) return
-    /**
-     * 每一个提前返回都要留原因。
-     *
-     * 真机 2026-11-24：日记没写出来、错误字段却是空的 —— 因为它走了某个静默返回，
-     * 外面完全看不出为什么。宁可多写一行状态，也不要"没有日记也没有理由"。
-     *
-     * 「有没有材料」已经由 `decideSettle` 判定并留了原因（见 `settleDay`），
-     * 这里只保留兜底：真走到这一步还没有材料，说明调用方绕过了判定。
-     */
-    if (material.hers.length === 0 && material.talk.length === 0) {
-      await noteSettleError(documents, `${date} 没有材料：这次收账没有带上任何一行（调用方绕过了判定）`)
-      return
-    }
-    // 一天只有一篇：已经写过了就不再写（重启也不该补第二篇）。
-    if (readDiary(documents).some((entry) => entry.date === date)) return
-    /**
-     * **不再由插件代写日记**（2026-11-26 用户定）。
-     *
-     * 理由：日记是她的东西，别人写的就不是她的。插件只做两件事：
-     * 把这一天整理成材料文件递过去，投一句"写吧"，然后等她写完。
-     * 她写多长、写成什么样，是她的事；写不出来就不勉强（无日记也是一天）。
-     */
-    const materialName = materialFileName(date)
-    const diaryName = diaryFileName(date)
-    /**
-     * 投给她的时候一律用**完整路径**。
-     *
-     * 2026-11-28 真机：只给文件名，她先 `working_directory` 探了半天位置，最后说
-     * "日记材料那个文件我看不到"，两天都没写。她自己目录里有什么、在哪，不该让她猜。
-     */
-    const roomDir = roomDirOf(roomDeps)
-    const pathOf = (name: string): string => (roomDir === undefined ? name : `${roomDir}/${name}`)
-    const wrote = await writeOwnFile(roomDeps, materialName, materialFileText(material, date))
-    if (!wrote) {
-      await noteSettleError(documents, `${date} 的材料没能写进她的目录（她不会看到这一天）`)
-      return
-    }
-    /**
-     * 准备"该写日记了"这条**通道**（卡片）——不排时间，等心跳在她空闲时投。
-     *
-     * 2026-11-26 改：原来是"排一个 30 秒后到点"，结果正好撞进她正在跑的一轮，
-     * 消息被排到"下一轮"而下一轮没发生，她根本没看到。现在投的动作交给心跳。
-     */
-    const channel = await ensureChannel(
-      roomDeps,
-      'collect',
-      state.roomSessionId,
-      buildCollectPrompt(pathOf(materialName), pathOf(diaryName), deps.userName?.() ?? '', pathOf(dayLogFileName(date))),
-      deps.timeZone(),
-    )
-    if (!channel.ok) {
-      await noteSettleError(documents, `${date} 没能备好"该写日记了"这条通道：${channel.reason}`)
-      return
-    }
-    // `collectAt` 留空 = 还没投出去；心跳投成功之后才写它（写了就代表提醒过了，不再提醒）。
-    await saveState(documents, {
-      ...state,
-      settling: date,
-      collectAt: '',
-      collectTaskId: channel.taskId,
-      lastError: '',
-    })
-    log.info(`收账交给了她自己（${date}）：材料 ${materialName}，日记写进 ${diaryName}`)
-    /**
-     * 她自己整理一遍信息层：明确要求当天落地，其余观察进候选队列。
-     *
-     * 这一步仍然是后台调用（它读的是材料，不是她的日记）。失败只记一笔 ——
-     * 信息层没更新不该影响她写日记。
-     */
-    if (deps.grow !== undefined) {
-      try {
-        await deps.grow({ hers: material.hers, talk: material.talk }, date, at, deps.timeZone())
-      } catch (error) {
-        log.warn(`${date} 的自我整理失败（这一天没有更新信息层）`, error)
-      }
-    }
-    // 材料本子**先不清**：她写日记时要用它（写完之后由 `harvestDiary` 清）。
-    void section.refresh()
-  }
-
-  /**
-   * 那一天结束了，她没写：把这一页翻过去。
-   *
-   * 为什么必须有个"翻篇"的动作：等她写的那段时间里，跨天检查每 5 分钟会看一次"手上材料还没写"，
-   * 每看一次就重新收账、把提醒重置一次 —— 于是提醒每 5 分钟响一次，这一天永远不结束。
-   * 用户 2026-11-26 的口径是"写不出来就不勉强，无日记也是一天"，所以到点就翻篇：
-   * 清掉等待、收掉那张提醒卡，把原因写进状态（外面看得见"这一天没有日记"）。
-   * @param documents - 文档表。
-   * @param date - 过去的那一天。
-   * @param at - 此刻（ISO）。
-   */
-  const closeUnwrittenDay = async (documents: DocumentStore, date: string, at: string): Promise<void> => {
-    const latest = readState(documents)
-    await saveState(documents, {
-      ...latest,
-      settling: '',
-      collectAt: '',
-      collectTaskId: '',
-      lastSettleError: `${date} 她没写：这一天就这么过去了`,
-      lastAttemptAt: at,
-    })
-    await deleteTask(roomDeps, latest.collectTaskId)
-    log.info(`${date} 没有日记（她没写），这一天翻篇了`)
-  }
-
-  /**
-   * 把**她自己写好的日记**收进档案。
-   *
-   * 收账那天把材料递给她、投一句"写吧"；这一个函数负责"她写完了没有"：
-   * - 文件在、且不是空的 → 存进日记本（工作台读的那份就是它）→ 清材料本子 → 这一天算完；
-   * - 还没写 → 什么也不做（她可能正在写，也可能不写；不勉强）。
-   * 判定用**文件存在 + 有正文**，不用"她说了什么"：她说"写完了"不等于写完了。
-   * @param documents - 文档表。
-   * @param date - 哪一天。
-   */
-  const harvestDiary = async (documents: DocumentStore, date: string): Promise<boolean> => {
-    if (date === '') return false
-    if (readDiary(documents).some((entry) => entry.date === date)) return false
-    const file = await readWork(roomDeps, diaryFileName(date))
-    // `readWork` 给的是字节（base64）：日记是文本，解出来再判断有没有内容。
-    // 用 `atob` 而不是 `Buffer`：宿主侧的 tsconfig 里没有 node 类型，而这里只需要解码。
-    const text = file === undefined ? '' : decodeBase64Text(file.base64).trim()
-    if (text === '') return false
-    await appendDiary(documents, {
-      date,
-      text,
-      createdAt: new Date().toISOString(),
-      openedAt: '',
-      noticedAt: '',
-    })
-    // 她自己写的那份文件就是原本（不再另存副本）。
-    if (readNotes(documents).day === date) {
-      try {
-        await saveNotes(documents, EMPTY_NOTES)
-      } catch (error) {
-        log.warn(`写完日记后没能清空材料本子（${date}）`, error)
-      }
-    }
-    const latest = readState(documents)
-    await saveState(documents, { ...latest, settling: '', lastSettleError: '' })
-    void section.refresh()
-    log.info(`她自己写完了 ${date} 的日记（${text.length} 字）`)
-    return true
-  }
 
   /**
    * 到点了就跑"她自己的时间"那张卡片。
@@ -1755,7 +1506,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         deps.timeZone(),
         runtime.lastSaid.get(state.roomSessionId) ?? '',
         await readThreads(roomDeps),
-        unnoticedDiary(documents).map((entry) => entry.date),
+        close.unnoticedDiary(documents).map((entry) => entry.date),
         deps.userName?.() ?? '',
         describeCapabilities(state.capabilities, deps.userName?.() ?? ''),
       )
@@ -1873,7 +1624,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      */
     const state = readState(documents)
     if (state.settling !== '' && decideSettling({ settling: state.settling, today, harvested: false }) === 'close') {
-      void closeUnwrittenDay(documents, state.settling, now).catch((error: unknown) => {
+      void close.closeUnwrittenDay(documents, state.settling, now).catch((error: unknown) => {
         log.warn(`翻篇失败（${state.settling}）`, error)
       })
     }
@@ -1881,7 +1632,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     // 今天的不在这里收：她还没过完这一天，等睡下再说。
     if (book.day === '' || book.day === today || isEmptyNotes(book)) return
     const closing = book.day
-    void settleDayFor(closing, now, { hers: [...book.hers], talk: [...book.talk] }).catch((error: unknown) => {
+    void close.settleDayFor(closing, now, { hers: [...book.hers], talk: [...book.talk] }).catch((error: unknown) => {
       log.warn(`跨天收账失败（${closing}）`, error)
     })
   }
@@ -1985,7 +1736,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     const documents = deps.documents()
     if (documents !== undefined) {
       const waiting = readState(documents).settling
-      if (waiting !== '') void harvestDiary(documents, waiting).catch(() => {})
+      if (waiting !== '') void close.harvestDiary(documents, waiting).catch(() => {})
     }
   }, DAY_BOUNDARY_CHECK_MS)
   ;(dayTimer as unknown as { unref?: () => void }).unref?.()
