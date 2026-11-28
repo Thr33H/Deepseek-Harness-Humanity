@@ -356,6 +356,38 @@ export function toolTextOf(event: unknown): string {
   return ''
 }
 
+/** 装配期的可变状态（每个插件实例一份）。 */
+export interface EvolutionRuntime {
+  /** 模块总开关（宿主 setEnabled 写入）。 */
+  enabled: boolean
+  /** 排程进行中：防止启动 / 配置变更 / 存储就绪三件事同时排程。 */
+  arming: boolean
+  /** "调度服务不在"只提醒一次（每次配置变更都会重试）。 */
+  warnedNoSchedule: boolean
+  /** 她房间的 agent 句柄（搬家后可能换）。 */
+  roomHandle: AgentHandleLike | undefined
+  /** 一次醒来正在进行：防同一分钟两个入口撞车。 */
+  waking: boolean
+  /** 每个会话里她最后说的那句话（醒来要接上"做到哪"）。 */
+  lastSaid: Map<string, string>
+  /** 她在别处说话的最后时刻（毫秒）：房间闹钟要安静一阵。 */
+  lastBusyAt: number
+  /** 房间闹钟是否因为"她在别处"被压着。 */
+  pausedForBusy: boolean
+  /** 房间名字最近一次对齐用的键（会话 + 日期）：一天只对一次。 */
+  titleKey: string
+  /** 她在房间里看到的东西（醒来后交给情绪评估）。 */
+  seenBuffer: string
+  /** 收账正在进行（防同一分钟两个入口撞车）。 */
+  settlingDay: boolean
+  /** 材料写入的排队链（读—追加—写回必须串行）。 */
+  notesQueue: Promise<void>
+  /** 这一轮醒来她调了几次工具。 */
+  roomToolUses: number
+  /** 把能力清单包成一条消息的工厂（平台在时才有）。 */
+  messageFactory: ((input: unknown) => unknown) | undefined
+}
+
 /**
  * 装配自进化模块。
  * @param ctx - 宿主上下文。
@@ -364,17 +396,29 @@ export function toolTextOf(event: unknown): string {
  * @returns 模块句柄。
  */
 export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): EvolutionModule {
-  let enabled = true
-  /** 排程进行中的标记：防止启动、配置变更、存储就绪三件事同时排程。 */
-  let arming = false
-  /** "调度服务不在"只提醒一次：它每个配置变更都会被重试，逐次告警会刷屏。 */
-  let warnedNoSchedule = false
-  const moduleEnabled = (): boolean => enabled && deps.enabled()
+  const runtime: EvolutionRuntime = {
+    enabled: true,
+    arming: false,
+    warnedNoSchedule: false,
+    roomHandle: undefined,
+    waking: false,
+    lastSaid: new Map<string, string>(),
+    lastBusyAt: 0,
+    pausedForBusy: false,
+    titleKey: '',
+    seenBuffer: '',
+    settlingDay: false,
+    notesQueue: Promise.resolve(),
+    roomToolUses: 0,
+    messageFactory: undefined,
+  }
+  
+  const moduleEnabled = (): boolean => runtime.enabled && deps.enabled()
   const schedule = (): ScheduleServiceLike | undefined => {
     const service = ctx.get('schedule') as ScheduleServiceLike | undefined
     if (service === undefined || typeof service.create !== 'function') {
-      if (!warnedNoSchedule) {
-        warnedNoSchedule = true
+      if (!runtime.warnedNoSchedule) {
+        runtime.warnedNoSchedule = true
         log.warn('没有调度服务（DSH 的 schedule 未启用）：她不会有自己的时间；其余功能不受影响')
       }
       return undefined
@@ -438,9 +482,9 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     log,
   }
   /** 一个 Agent 句柄：房间活着就拿着它（句柄释放，会话还在但 agent 没了）。 */
-  let roomHandle: AgentHandleLike | undefined
+  
   /** "她自己的时间"那张卡片正在跑（心跳每分钟一次，投递要几秒，防重入）。 */
-  let waking = false
+  
 
   /**
    * 有没有一笔"该搬还没搬"的账（配置里的房间跟现在住的地方不一致）。
@@ -504,13 +548,13 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         await carryRoomFile(name, fromDir, dir)
       }
     }
-    roomHandle?.dispose?.()
-    roomHandle = undefined
+    runtime.roomHandle?.dispose?.()
+    runtime.roomHandle = undefined
     const fresh = await ensureRoom(roomDeps, '')
     if (!fresh.ok) return { ok: false, reason: fresh.reason }
-    roomHandle = fresh.handle
+    runtime.roomHandle = fresh.handle
     // 建完就是活的：名字在这一刻写（这是唯一不用等会话"被加载"的时机）。
-    if (roomHandle?.agent?.session !== undefined) publishRoomTitle(roomHandle.agent.session)
+    if (runtime.roomHandle?.agent?.session !== undefined) publishRoomTitle(runtime.roomHandle.agent.session)
     // 先落盘再删旧任务：中途失败也不会留下"两不靠"的状态。
     const oldRoom = state.roomSessionId
     const next: EvolutionStateDoc = {
@@ -571,7 +615,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         lastReason: doc.lastReason,
       }
     },
-    busy: () => pausedForBusy,
+    busy: () => runtime.pausedForBusy,
     dropCandidate: async (text: string) => (deps.dropCandidate === undefined
       ? { ok: false, reason: '这一版没有接上「删候选」的能力。' }
       : deps.dropCandidate(text)),
@@ -644,21 +688,21 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       .join(' ')
 
   /** 每个会话里她最后说过的几句（醒来时接上"上次做到哪"）。 */
-  const lastSaid = new Map<string, string>()
+  
   /** 她在别处说话的最后时刻（毫秒）：房间的闹钟在它之后要安静一阵才恢复。 */
-  let lastBusyAt = 0
+  
   /** 房间闹钟是不是因为"她在别处"而被压着了。 */
-  let pausedForBusy = false
+  
   /** 房间名字最近一次对齐用的是哪个（会话 + 日期）：一天只对一次，别每条消息都追加事件。 */
-  let titleKey = ''
+  
   /** 她在自己房间里看到的东西（醒来后交给情绪评估）。 */
-  let seenBuffer = ''
+  
   /** 收账正在进行（防同一分钟里两个入口撞车，见 settleDay）。 */
-  let settlingDay = false
+  
   /** 材料写入的排队链（见 `queueNotes`）。 */
-  let notesQueue: Promise<void> = Promise.resolve()
+  
   /** 这一轮醒来她调了几次工具（醒来结算时写进状态并清零）。 */
-  let roomToolUses = 0
+  
   /**
    * 本进程起来的时刻。
    *
@@ -676,8 +720,8 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
    * @returns 它自己的结果（失败会抛给调用方，不影响后面排队的那些）。
    */
   const queueNotes = <T>(task: () => Promise<T>): Promise<T> => {
-    const run = notesQueue.then(task, task)
-    notesQueue = run.then(() => undefined, () => undefined)
+    const run = runtime.notesQueue.then(task, task)
+    runtime.notesQueue = run.then(() => undefined, () => undefined)
     return run
   }
 
@@ -796,7 +840,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
    * @param reason - 日志里说明是谁触发的。
    */
   const arm = async (reason: string): Promise<void> => {
-    if (arming) return
+    if (runtime.arming) return
     if (!moduleEnabled()) return
     /**
      * 单线程压着的时候不许排程。
@@ -807,15 +851,15 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      * 唯一的例外是**还没落地的搬家**：那是用户按下去的动作，不能因为她正在聊天就一直不生效
      * （真机 2026-11-26：面板显示已改，人还住在老地方）。
      */
-    if (pausedForBusy && reason !== '她聊完了' && !roomChangePending()) return
+    if (runtime.pausedForBusy && reason !== '她聊完了' && !roomChangePending()) return
     const documents = deps.documents()
     if (documents === undefined) return
-    arming = true
+    runtime.arming = true
     try {
       const now = new Date().toISOString()
       let raw = readState(documents)
       // 重启后没人记得那次"被压住"：清掉遗留的起点，否则页面会一直显示一个假的起始时刻。
-      if (raw.busySince !== '' && !pausedForBusy) {
+      if (raw.busySince !== '' && !runtime.pausedForBusy) {
         await saveState(documents, { ...raw, busySince: '' }).catch(() => {})
         raw = { ...raw, busySince: '' }
       }
@@ -932,7 +976,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
             return
           }
           sessionId = room.sessionId
-          if (room.handle !== undefined) roomHandle = room.handle
+          if (room.handle !== undefined) runtime.roomHandle = room.handle
           /**
            * 趁她这间房刚建好，把**她真正能用的工具**取下来。
            *
@@ -940,7 +984,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
            * 不在这里取，她第一次醒来的唤醒词里就**没有"你能做的事"这一段**
            * （真机 2026-11-25 就是这样：新装的第一觉，清单是空的）。
            */
-          const createdNames = visibleToolNames(ctx.get('tools'), roomHandle)
+          const createdNames = visibleToolNames(ctx.get('tools'), runtime.roomHandle)
           if (createdNames.length > 0) state = { ...state, capabilities: createdNames }
           /**
            * 房间刚建出来 —— 名字就在这里对齐（这是唯一能拿到"活的会话对象"的时刻）。
@@ -948,7 +992,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
            * ⚠️ 必须放在 `ensureRoom` **之后**：真机 2026-11-25 这一行曾被放在建房间之前，
            * 那时句柄还是空的，等于空转：改名一条都没写成，当次 arm 后面抛错还被兜底吞掉，连状态都没落盘。
            */
-          if (roomHandle?.agent?.session !== undefined) publishRoomTitle(roomHandle.agent.session)
+          if (runtime.roomHandle?.agent?.session !== undefined) publishRoomTitle(runtime.roomHandle.agent.session)
           /**
            * 建完**立刻落盘**：房间是新的，状态里却还空着 —— 只要后面任意一步抛错，
            * 外部就会看到"有房间、没记录"的半截现场（真机 2026-11-25 连踩两次）。
@@ -1006,7 +1050,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       const wakePrompt = buildWakePrompt(
         nextAt === '' ? now : nextAt,
         timeZone,
-        lastSaid.get(sessionId) ?? '',
+        runtime.lastSaid.get(sessionId) ?? '',
         await readThreads(roomDeps),
         unseen.map((entry) => entry.date),
         deps.userName?.() ?? '',
@@ -1037,7 +1081,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       await markNoticed(documents, unseen, now)
       log.info(`${reason}：她下一次醒来 ${nextAt === '' ? '（今天不再醒）' : nextAt}`)
     } finally {
-      arming = false
+      runtime.arming = false
       void section.refresh()
     }
   }
@@ -1054,8 +1098,8 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     if (documents === undefined) return
     await usage.flush(at)
     // 她这段时间看到的东西，交给情绪评估一次（对象只可能是"事"或"自己"）。
-    const seen = seenBuffer
-    seenBuffer = ''
+    const seen = runtime.seenBuffer
+    runtime.seenBuffer = ''
     if (seen.trim() !== '' && deps.appraiseOwn !== undefined) {
       try {
         await deps.appraiseOwn(seen)
@@ -1089,8 +1133,8 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     const liveTools = visibleToolNames(ctx.get('tools'), agent)
     if (liveTools.length > 0) after.capabilities = liveTools
     // 这一轮她动了几次手：写进状态（工作台据此如实显示），然后清零。
-    after.lastTurnTools = roomToolUses
-    roomToolUses = 0
+    after.lastTurnTools = runtime.roomToolUses
+    runtime.roomToolUses = 0
     const gap = settlement.gapSeconds
     if (gap === undefined) {
       await saveState(documents, { ...after, nextAt: '', lastError: '', lastAttemptAt: at })
@@ -1107,7 +1151,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     // 提醒已经进下一次唤醒词：从现在起她知道这件事了（不再天天念）。
     await markNoticed(documents, unnoticedDiary(documents), at)
     // 这一轮的"上次"已经用掉了：她马上会产出新的。
-    lastSaid.delete(after.roomSessionId)
+    runtime.lastSaid.delete(after.roomSessionId)
     await saveState(documents, {
       ...after,
       nextAt,
@@ -1145,7 +1189,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       if (live !== undefined) return live
       try {
         const resumed = await resumeAgent(roomDeps, sessionId)
-        roomHandle = resumed
+        runtime.roomHandle = resumed
         return resumed.agent
       } catch (error) {
         // 叫不醒就交回平台：它至少能让这一轮跑起来（或者如实报错），比我们卡在这里好。
@@ -1266,10 +1310,10 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
        */
       if (documents !== undefined && sessionId !== '' && sessionId === roomSessionId) {
         const key = `${sessionId}:${dayKeyOf(new Date().toISOString(), deps.timeZone())}`
-        if (titleKey !== key) {
+        if (runtime.titleKey !== key) {
           // 先记号再改：改名抛错时外层 try 会吃掉异常，标记留在这里防止同一轮刷屏；
           // 真正失败的原因由 `publishRoomTitle` 自己写进状态（`roomTitleNote`）。
-          titleKey = key
+          runtime.titleKey = key
           // 这里拿到的 `session` 就是活的会话对象 —— 改名只能用它（见 `title.ts` 的说明）。
           publishRoomTitle(session)
         }
@@ -1293,11 +1337,11 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       }
       // 单线程：她在别处说话的这一刻，房间的闹钟压下去（安静一阵之后再恢复）。
       if (isBusySession(typed?.type ?? '', sessionId, roomSessionId)) {
-        lastBusyAt = Date.now()
-        if (!pausedForBusy && documents !== undefined) {
+        runtime.lastBusyAt = Date.now()
+        if (!runtime.pausedForBusy && documents !== undefined) {
           const state = readState(documents)
           if (state.taskId !== '') {
-            pausedForBusy = true
+            runtime.pausedForBusy = true
             /**
              * 记下"从什么时候开始被压住"。
              *
@@ -1316,7 +1360,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         if (documents !== undefined && sessionId !== '' && sessionId === roomSessionId) {
           const text = toolTextOf(event)
           if (text.trim() !== '') {
-            seenBuffer = `${seenBuffer}\n${text}`.slice(-SEEN_LIMIT)
+            runtime.seenBuffer = `${runtime.seenBuffer}\n${text}`.slice(-SEEN_LIMIT)
             pushHers(`看到：${text.replace(/\s+/g, ' ').trim()}`)
           }
         }
@@ -1363,14 +1407,14 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
        * 没有 `tool_use` 片段 —— 按 content 数永远是 0。工具调用以 `tool/call` 事件出现。
        */
       if (typed?.type === 'tool/call') {
-        if (sessionId !== '' && sessionId === roomSessionId) roomToolUses += 1
+        if (sessionId !== '' && sessionId === roomSessionId) runtime.roomToolUses += 1
         return
       }
       // 顺手记下她最后一句话：下一次醒来要接上"上次做到哪"（连续性不靠她的记性）。
       if (typed?.type === 'assistant/message') {
         const said = continuityOf(textOf(typed.data?.message))
         if (sessionId !== '' && said !== '') {
-          lastSaid.set(sessionId, said)
+          runtime.lastSaid.set(sessionId, said)
           // 收账的材料：房间里的是"她自己的时间"，别处的是"你们的对话"。
           if (sessionId === roomSessionId) pushHers(`她说：${said}`)
           else if (isTalk) pushTalk(`她说：${said}`)
@@ -1464,16 +1508,16 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      * 收账现在有多条入口（醒来判定 / 聊天耗尽 / 重排发现 / 跨午夜收尾），它们可能在同一分钟内撞上；
      * 「已经写过就跳过」是写盘之后才成立的判断，两个并发调用会**都**通过检查、都调一次模型。
      */
-    if (settlingDay) {
+    if (runtime.settlingDay) {
       // 同一时刻另一次收账正在跑：那一次会写日记，这次跳过是正常行为，不该记成失败。
       log.info(`收账撞车（${date}）：另一条入口正在收，这一次跳过`)
       return
     }
-    settlingDay = true
+    runtime.settlingDay = true
     try {
       await settleDayOnce(date, at, material)
     } finally {
-      settlingDay = false
+      runtime.settlingDay = false
     }
   }
 
@@ -1678,7 +1722,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
    * @param state - 现在的状态（心跳刚读的那份）。
    */
   const fireDueWake = async (documents: DocumentStore, state: EvolutionStateDoc): Promise<void> => {
-    if (waking) return
+    if (runtime.waking) return
     if (state.roomSessionId === '') return
     /**
      * ⚠️ **不再因为"她欠一篇日记"就不叫她**。
@@ -1703,13 +1747,13 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     if (state.nextAt === '' || !Number.isFinite(Date.parse(state.nextAt))) return
     if (Date.parse(state.nextAt) > Date.now()) return
     if (!sessionIdle(roomDeps, state.roomSessionId)) return
-    waking = true
+    runtime.waking = true
     try {
       const at = new Date().toISOString()
       const prompt = buildWakePrompt(
         at,
         deps.timeZone(),
-        lastSaid.get(state.roomSessionId) ?? '',
+        runtime.lastSaid.get(state.roomSessionId) ?? '',
         await readThreads(roomDeps),
         unnoticedDiary(documents).map((entry) => entry.date),
         deps.userName?.() ?? '',
@@ -1735,7 +1779,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     } catch (error) {
       log.warn('跑"她自己的时间"那张卡片时出错', error)
     } finally {
-      waking = false
+      runtime.waking = false
     }
   }
 
@@ -1789,9 +1833,9 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         })
         .catch((error: unknown) => log.warn('收账提醒投递失败', error))
     }
-    if (!pausedForBusy) return
-    if (Date.now() - lastBusyAt < BUSY_QUIET_MINUTES * 60_000) return
-    pausedForBusy = false
+    if (!runtime.pausedForBusy) return
+    if (Date.now() - runtime.lastBusyAt < BUSY_QUIET_MINUTES * 60_000) return
+    runtime.pausedForBusy = false
     // 压住结束：清掉起点，工作台不再显示"已经被压了多久"。
     const documents = deps.documents()
     if (documents !== undefined) {
@@ -1953,21 +1997,21 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
    * 而"她能做什么"取决于那一刻真实装了什么工具。只有在她真正开跑的这一步现取，
    * 清单才永远准（真机 2026-11-25：新装的第一觉，排程里那份清单是空的）。
    */
-  let messageFactory: ((input: unknown) => unknown) | undefined
+  
   void loadOptional<{ createUserMessage(input: unknown): unknown }>('@deepseek-ai/dsh-llm', log)
     .then((module) => {
-      messageFactory = module?.createUserMessage
+      runtime.messageFactory = module?.createUserMessage
     })
     .catch(() => {})
 
   const capabilityMessage = (agent: unknown): unknown | undefined => {
-    if (messageFactory === undefined) return undefined
+    if (runtime.messageFactory === undefined) return undefined
     const names = visibleToolNames(ctx.get('tools'), agent)
     if (names.length === 0) return undefined
     const lines = capabilityLines(describeCapabilities(names, deps.userName?.() ?? ''))
     const text = ['你能做的事（用工具真的去做）：', ...lines].join('\n')
     const body = `<system-reminder>\n${text}\n</system-reminder>`
-    return messageFactory({
+    return runtime.messageFactory({
       content: [{ type: 'text', text: body }],
       source: { kind: 'humanity-evolution', form: 'snapshot', sections: [{ name: 'humanity-evolution', text: body }] },
     })
@@ -2047,7 +2091,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       usage.dispose()
       // 房间的句柄**故意不释放**：持有它的所有权，`dispose` 有可能把会话一起撤掉
       // （`core.zh.md` 的创建回滚约定）。插件卸载时只丢引用，让会话留在存储里。
-      roomHandle = undefined
+      runtime.roomHandle = undefined
       log.info('自进化模块已卸载')
     },
     'humanity: 自进化卸载',
@@ -2061,7 +2105,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       return documents === undefined ? '' : readState(documents).roomSessionId
     },
     setEnabled(next) {
-      enabled = next
+      runtime.enabled = next
       if (next && moduleEnabled()) {
         armAndReport('开关打开')
         return
@@ -2082,7 +2126,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       return settleAt(readState(documents), new Date().toISOString()).energy
     },
     dispose() {
-      enabled = false
+      runtime.enabled = false
     },
   }
 }
