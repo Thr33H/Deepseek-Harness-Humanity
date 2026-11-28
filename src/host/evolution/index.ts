@@ -1913,6 +1913,12 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         return
       }
       // 关掉时不用去动卡片：`fireDueWake` 第一步就是 `moduleEnabled()`，她不会再被叫醒。
+      /**
+       * 但**投影要重算一次**：`status.started` 是读人格现算的，而工作台看到的是投影。
+       * 不刷新的话，解封之后实际已经停了，界面还写着"已启动"（真机 2026-11-28 实测：
+       * 预设当场就换回"第一次见面"了，只有这一格还停在旧值）。
+       */
+      void section.refresh()
     },
     reconfigure() {
       armAndReport('配置变更')
