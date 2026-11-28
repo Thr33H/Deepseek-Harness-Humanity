@@ -10,6 +10,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { ensureChannel, sendViaCard } from '../lib/evolution/delivery.js'
+import { deliverToAgent } from '../lib/evolution/room.js'
 import { DORMANT_RRULE } from '../lib/evolution/room.js'
 
 const quietLog = { info: () => {}, warn: () => {}, error: () => {} }
@@ -140,4 +141,46 @@ test('投递：她说没开始这一轮，就如实报失败（不许假装送�
   const out = await sendViaCard({ ...deps(fakeSchedule()), agents: () => registry }, '', 'session-room', '话')
   assert.equal(out.ok, false)
   assert.match(out.reason ?? '', /没有卡片/)
+})
+
+/** 假 agent + 假注册表：只有 followup 与回合号，够验"投没投进去"。 */
+function fakeAgents(options) {
+  const agent = {
+    status: 'idle',
+    session: {},
+    followup() {
+      options.followups.push(1)
+      if (options.startsTurn) {
+        agent.status = 'running'
+        setTimeout(() => {
+          options.turns += 1
+        }, 10)
+        return
+      }
+      // 收尾竞态：状态短暂报"在跑"，但**没有开新一轮**（回合号不涨）。
+      agent.status = 'running'
+      setTimeout(() => {
+        agent.status = 'idle'
+      }, 20)
+    },
+  }
+  const registry = {
+    get: () => agent,
+    turnBoundaryOf: () => ({ lastTurn: options.turns }),
+  }
+  return () => registry
+}
+
+test('⭐ 投递：回合号没涨就是她没收到 —— 状态说"在跑"不算数，还要重投一次', async () => {
+  const options = { turns: 0, followups: [], startsTurn: false }
+  const out = await deliverToAgent({ ...deps(fakeSchedule()), agents: fakeAgents(options) }, 'session-room', '该写日记了', 100, 200)
+  assert.equal(out.ok, false, '回合号没涨却判成功：系统会记"已提醒"，而她一个字都没收到')
+  assert.equal(options.followups.length, 2, '第一投被吞了就应该重投一次')
+})
+
+test('投递：真的开了一轮（回合号 +1）才算成功', async () => {
+  const options = { turns: 0, followups: [], startsTurn: true }
+  const out = await deliverToAgent({ ...deps(fakeSchedule()), agents: fakeAgents(options) }, 'session-room', '该写日记了', 100, 500)
+  assert.equal(out.ok, true)
+  assert.equal(options.followups.length, 1, '成功了就不该重投')
 })

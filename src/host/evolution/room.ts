@@ -846,6 +846,8 @@ export async function deliverToAgent(
   sessionId: string,
   text: string,
   timeoutMs = 180_000,
+  /** 投完之后等「她真的开了一轮」的窗口（毫秒）。用例里调小，线上用默认值。 */
+  startWindowMs = 10_000,
 ): Promise<{ ok: boolean; reason?: string }> {
   const registry = deps.agents()
   if (registry === undefined) return { ok: false, reason: '这个部署没有 Agent 注册表（agents 不在）' }
@@ -862,25 +864,69 @@ export async function deliverToAgent(
   if (agent === undefined || typeof agent.followup !== 'function') {
     return { ok: false, reason: '这个 agent 不能收消息（followup 不在）' }
   }
+  /** 收窄之后留一个确定的引用：闭包里再取 `agent.followup` 会被判成可能不存在。 */
+  const followup = agent.followup.bind(agent)
   // 她手头这一轮还没跑完：等它（否则消息会排在"下一轮"，而下一轮未必来）。
   if (agent.status === 'running') {
     const quiet = await waitAgentIdle(deps, sessionId, timeoutMs)
     if (!quiet) return { ok: false, reason: '会话一直没安静下来（等不到可以投的时刻）' }
   }
-  try {
-    agent.followup(createScheduleMessage(text))
-  } catch (error) {
-    return { ok: false, reason: `投递失败：${describeError(error)}` }
-  }
   /**
-   * 核对：投完她应该**在跑一轮**。不跑就是没收到（这正是"投递记录有了、她却没看到"的形状）。
+   * 投之前记下**回合号**。
+   *
+   * 为什么不能只看 `agent.status`（真机 2026-11-29 抓到的）：那一轮正在收尾时，状态先报"不忙"，
+   * 我们就把消息投了进去；投完它又报"在跑"（其实是正在收尾的那一轮），于是判定成功 ——
+   * 而消息被排进了"下一轮"，那个下一轮再也没来。系统记着"已提醒"，她一个字都没收到。
+   * 回合号不会骗人：真开了一轮，它一定 +1。
    */
-  const deadline = Date.now() + 10_000
-  for (;;) {
-    if (agent.status === 'running') return { ok: true }
-    if (Date.now() >= deadline) return { ok: false, reason: '消息投出去了，但她没有开始这一轮' }
-    await sleep(500)
+  const turnNumber = (): number | undefined => {
+    const boundary = (registry as unknown as {
+      turnBoundaryOf?: (session: unknown) => { lastTurn?: unknown } | undefined
+    }).turnBoundaryOf
+    if (typeof boundary !== 'function') return undefined
+    const session = (agent as { session?: unknown }).session
+    if (session === undefined) return undefined
+    const value = boundary.call(registry, session)
+    return typeof value?.lastTurn === 'number' ? value.lastTurn : undefined
   }
+  /** 投出去之后，等"真的开了一轮"。 */
+  const startedSince = async (before: number | undefined, windowMs: number): Promise<boolean> => {
+    const deadline = Date.now() + windowMs
+    for (;;) {
+      if (before === undefined) {
+        // 宿主没给回合号：退回老判据（状态在跑），至少有这个兜底。
+        if (agent.status === 'running') return true
+      } else {
+        const current = turnNumber()
+        if (current !== undefined && current > before) return true
+      }
+      if (Date.now() >= deadline) return false
+      await sleep(Math.min(300, windowMs))
+    }
+  }
+  const send = (): string | undefined => {
+    try {
+      followup(createScheduleMessage(text))
+      return undefined
+    } catch (error) {
+      return describeError(error)
+    }
+  }
+
+  const before = turnNumber()
+  const firstError = send()
+  if (firstError !== undefined) return { ok: false, reason: `投递失败：${firstError}` }
+  if (await startedSince(before, startWindowMs)) return { ok: true }
+  /**
+   * 没开起来 ⇒ **再投一次**。
+   *
+   * 收尾竞态里第一投会被吞；重投是安全的：真开了一轮的话上面那一步已经返回了。
+   * 两投都不行就如实说失败 —— 调用方不会把 `collectAt` 记成"已提醒"，下一分钟心跳还会再试。
+   */
+  const secondError = send()
+  if (secondError !== undefined) return { ok: false, reason: `投递失败（重投）：${secondError}` }
+  if (await startedSince(before, startWindowMs)) return { ok: true }
+  return { ok: false, reason: '消息投出去了，但她没有开始这一轮' }
 }
 
 /**
