@@ -95,7 +95,17 @@ function attachSection(ctx: Context, log: Log, state: SectionState): void {
         if (!result.ok) throw new PersonaWriteRejected(result.issues)
       },
       onChange: () => {
-        // 目前无需重判派生状态：人格是按需读取的，没有驻留内存的派生对象。
+        /**
+         * 数据面写入（工作台保存、点「封存」）也要让订阅者重判一次。
+         *
+         * 之前这里写的是"无需重判派生状态"，前提是**只有 Agent 工具会写人格**；
+         * 但真正按下封存的是工作台，它走数据面 —— 那条路不经过 `writePersona`，
+         * 于是订阅者一次都收不到通知：工作台显示"已封存"，自进化、情绪、记忆仍是关着的，
+         * 预设也还是"第一次见面"那一套，非得重启才生效（真机 2026-11-28 实测）。
+         *
+         * 通知的都是幂等的"再判一次"，重复触发不会产生副作用。
+         */
+        for (const listener of state.changedListeners ?? []) listener()
       },
     }
 

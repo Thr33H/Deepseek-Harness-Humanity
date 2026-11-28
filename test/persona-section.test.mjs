@@ -214,3 +214,23 @@ test('规范化在写入前生效：空白被去掉、空项被丢弃', async ()
     await harness.dispose()
   }
 })
+
+test('⭐ 数据面写入（工作台保存、点封存）也要通知订阅者重判 —— 否则封存后要重启才生效', async () => {
+  const harness = await boot()
+  try {
+    let notified = 0
+    const off = harness.persona.onDocumentChanged(() => {
+      notified += 1
+    })
+    // 走数据面写一次：这就是工作台「保存 / 封存」走的那条路。
+    await harness.plane.replace(PERSONA_NAMESPACE, filled())
+    assert.ok(notified >= 1, '数据面写入没有通知订阅者：自进化、情绪、记忆与预设会一直停在未封存态')
+    // Agent 工具那条路（section.write）同样要通知。
+    const before = notified
+    await harness.persona.write(filled(), 'agent')
+    assert.ok(notified > before, 'Agent 工具写入没有通知订阅者')
+    off()
+  } finally {
+    await harness.dispose()
+  }
+})
