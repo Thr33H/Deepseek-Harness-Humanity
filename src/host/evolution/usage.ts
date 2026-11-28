@@ -16,7 +16,7 @@
 import type { DocumentStore } from '../documents.js'
 import type { Log } from '../log.js'
 import { drainPoints, shouldSleep, tokensTodayOf } from './energy.js'
-import { dayKeyOf, readState, saveState, type EvolutionStateDoc } from './state.js'
+import { dayKeyOf, readState, updateState, type EvolutionStateDoc } from './state.js'
 
 /** 攒多久写一次（毫秒）。 */
 const FLUSH_DELAY_MS = 30_000
@@ -100,7 +100,14 @@ export function createUsageTracker(deps: UsageTrackerDeps): UsageTracker {
      * 只在"从醒着变成睡着"的这一下触发（`shouldSleep` 自身已经要求之前没在睡）。
      */
     const sleepNow = shouldSleep(next)
-    await saveState(documents, sleepNow ? { ...next, sleepingSince: at } : next)
+    await updateState(documents, (current) => ({
+      ...current,
+      energy: next.energy,
+      energyAt: next.energyAt,
+      tokensToday: next.tokensToday,
+      tokensDayKey: next.tokensDayKey,
+      ...(sleepNow ? { sleepingSince: at } : {}),
+    }))
     if (sleepNow) deps.onExhausted(at, documents)
   }
 

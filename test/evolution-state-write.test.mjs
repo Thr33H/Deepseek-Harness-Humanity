@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { readState, saveState, updateState } from '../lib/evolution/state.js'
+import { readState, updateState } from '../lib/evolution/state.js'
 
 /** 假文档表：写是异步的（和真的一样），所以并发下能否串行看得出来。 */
 function fakeDocuments() {
@@ -31,7 +31,7 @@ function fakeDocuments() {
 
 test('两个并发写各自改一个字段：两边的改动都要留下', async () => {
   const documents = fakeDocuments()
-  await saveState(documents, { ...readState(documents), dayCount: 0, nextAt: '' })
+  await updateState(documents, () => ({ ...readState(documents), dayCount: 0, nextAt: '' }))
 
   await Promise.all([
     // 醒来记账
@@ -48,7 +48,7 @@ test('两个并发写各自改一个字段：两边的改动都要留下', async
 
 test('updateState 读的是队列里的**当前**状态，不是调用时那一份', async () => {
   const documents = fakeDocuments()
-  await saveState(documents, { ...readState(documents), dayCount: 0 })
+  await updateState(documents, () => ({ ...readState(documents), dayCount: 0 }))
 
   const first = updateState(documents, (current) => ({ ...current, dayCount: current.dayCount + 1 }))
   const second = updateState(documents, (current) => ({ ...current, dayCount: current.dayCount + 1 }))

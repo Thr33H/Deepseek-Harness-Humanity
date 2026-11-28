@@ -97,7 +97,7 @@ export function createDocumentStore(table: DocumentTableHandle, now: () => strin
    * 这个入口是不是已经关了。
    *
    * 为什么需要：插件卸载时会释放存储领域，而我们这边还有很多**游离的写入**
-   * （`void saveState(...)`、串行队列里的材料、投递之后的回写）。它们比卸载晚一步落地，
+   * （`void updateState(...)`、串行队列里的材料、投递之后的回写）。它们比卸载晚一步落地，
    * 就会撞上 `domain 'humanity' is closed`（真机与用例里都偶发出现过）。
    * 关掉之后的写入**当作成功但什么也不做** —— 卸载途中丢一条状态，比把异常扔到卸载流程里好。
    */

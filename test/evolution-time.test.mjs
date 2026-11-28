@@ -33,7 +33,7 @@ import {
   EMPTY_STATE,
   nextGapSeconds,
   readState,
-  saveState,
+  updateState,
  clockTextOf } from '../lib/evolution/state.js'
 import { describeCapabilities } from '../lib/evolution/capabilities.js'
 import { buildWakePrompt } from '../lib/evolution/wake.js'
@@ -161,7 +161,7 @@ test('醒来记账：同一天累加、跨天从 1 重新开始', () => {
 test('状态文档：没写过就是空状态；写进去的字段读得回来', async () => {
   const documents = fakeDocuments(undefined)
   assert.deepEqual(readState(documents), EMPTY_STATE)
-  await saveState(documents, { ...readState(documents), taskId: 'task-1', dayKey: '2026-11-23', dayCount: 2 })
+  await updateState(documents, () => ({ ...readState(documents), taskId: 'task-1', dayKey: '2026-11-23', dayCount: 2 }))
   const read = readState(documents)
   assert.equal(read.taskId, 'task-1')
   assert.equal(read.dayCount, 2)

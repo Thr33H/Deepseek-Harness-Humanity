@@ -31,7 +31,7 @@ import {
 import { ensureChannel } from './delivery.js'
 import { deleteTask, readWork, roomDirOf, writeOwnFile, type RoomDeps } from './room.js'
 import { decideSettle } from './settle-plan.js'
-import { dayKeyOf, EMPTY_NOTES, noteCountOf, readNotes, readState, saveNotes, saveState } from './state.js'
+import { dayKeyOf, EMPTY_NOTES, noteCountOf, readNotes, readState, saveNotes, updateState } from './state.js'
 
 /** 收账需要的外部事实。 */
 export interface DailyCloseDeps {
@@ -93,7 +93,7 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
   const noteSettleError = async (documents: DocumentStore, message: string): Promise<void> => {
     try {
       if (readState(documents).lastSettleError === message) return
-      await saveState(documents, { ...readState(documents), lastSettleError: message })
+      await updateState(documents, (current) => ({ ...current, lastSettleError: message }))
     } catch (error) {
       deps.log.warn('没能记下收账失败的原因', error)
     }
@@ -170,13 +170,13 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
       return
     }
     // `collectAt` 留空 = 还没投出去；心跳投成功之后才写它（写了就代表提醒过了，不再提醒）。
-    await saveState(documents, {
-      ...state,
+    await updateState(documents, (current) => ({
+      ...current,
       settling: date,
       collectAt: '',
       collectTaskId: channel.taskId,
       lastError: '',
-    })
+    }))
     deps.log.info(`收账交给了她自己（${date}）：材料 ${materialName}，日记写进 ${diaryName}`)
     /**
      * 她自己整理一遍信息层：明确要求当天落地，其余观察进候选队列。
@@ -254,16 +254,17 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
    * 清掉等待、收掉那张提醒卡，把原因写进状态（外面看得见"这一天没有日记"）。
    */
   const closeUnwrittenDay = async (documents: DocumentStore, date: string, at: string): Promise<void> => {
-    const latest = readState(documents)
-    await saveState(documents, {
-      ...latest,
+    // 要收掉的提醒卡先记下来：清完 `collectTaskId` 就找不到它了。
+    const doomed = readState(documents).collectTaskId
+    await updateState(documents, (current) => ({
+      ...current,
       settling: '',
       collectAt: '',
       collectTaskId: '',
       lastSettleError: `${date} 她没写：这一天就这么过去了`,
       lastAttemptAt: at,
-    })
-    await deleteTask(deps.roomDeps, latest.collectTaskId)
+    }))
+    await deleteTask(deps.roomDeps, doomed)
     deps.log.info(`${date} 没有日记（她没写），这一天翻篇了`)
   }
 
@@ -298,8 +299,7 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
         deps.log.warn(`写完日记后没能清空材料本子（${date}）`, error)
       }
     }
-    const latest = readState(documents)
-    await saveState(documents, { ...latest, settling: '', lastSettleError: '' })
+    await updateState(documents, (current) => ({ ...current, settling: '', lastSettleError: '' }))
     deps.refresh()
     deps.log.info(`她自己写完了 ${date} 的日记（${text.length} 字）`)
     return true

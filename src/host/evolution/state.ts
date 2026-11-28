@@ -243,26 +243,15 @@ export function readState(documents: DocumentStore | undefined): EvolutionStateD
 }
 
 /**
- * 整份写回。
- *
- * 为什么是整份 `write` 而不是 `merge`：这份文档在旧版本里被旧引擎的投影占用过
- * （`runs`/`proposals`/`status` …）。整份写回会把那些已经没人读的字段一次清掉；
- * 深合并则会永久留着它们，而且"状态里到底有哪些字段"会变得说不清。
- * @param documents - 文档表句柄；未就绪时什么也不做（下一次会重算）。
- * @param state - 完整状态。
- */
-export async function saveState(documents: DocumentStore | undefined, state: EvolutionStateDoc): Promise<void> {
-  if (documents === undefined) return
-  await enqueueWrite(documents, () => documents.write(EVOLUTION_DOC_KEY, state))
-}
-
-/**
  * 串行化的"读 → 改 → 整份写回"。
  *
- * 为什么必须有它：状态是**整份**写回的，而写之前常常有 await（投递要等她那一轮起来、
- * 收账要先 flush 用量）。两个写者各自读了一份快照，谁后写谁就把对方的改动抹掉 ——
- * 真机 2026-11-28 抓到的正是这一条：醒来记账（`lastWakeAt` / 今天第几次）被排程那边
- * 的旧快照盖掉，于是她"今天还没醒过"，永远不会累、不会睡、也就不会收账。
+ * **这是唯一会写状态文档的出口。** 为什么不再提供"整份写回"的公开函数：状态是整份覆盖写的，
+ * 而写之前常常有 await（投递要等她那一轮起来、收账要先 flush 用量、搬家要复制文件再开会话）。
+ * 只要允许"拿一份旧快照整份铺回去"，就会有人这么做 —— 而后果不是样式问题，是**她的账被抹掉**：
+ * 真机 2026-11-28 两个真 bug 都是这个形状（醒来记账被排程补记盖掉，于是她"今天还没醒过"，
+ * 永远不累、不睡、不收账，日记一条也写不出来）。
+ *
+ * 约定：{@link updateState} 在队列内部现读当前状态，调用方只声明"我要改哪几个字段"。
  * @param documents - 文档表句柄；未就绪时什么也不做。
  * @param change - 拿到**当前**状态，返回要写回的状态（返回新对象，别原地改）。
  */

@@ -54,7 +54,6 @@ import {
   readNotes,
   readState,
   saveNotes,
-  saveState,
   updateState,
   type EvolutionStateDoc,
   type WakeRhythm,
@@ -465,7 +464,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     console.error(`[humanity] 挂预设失败：${reason}`)
     const documents = deps.documents()
     if (documents === undefined) return
-    void saveState(documents, { ...readState(documents), lastError: `预设没挂上：${reason}` })
+    void updateState(documents, (current) => ({ ...current, lastError: `预设没挂上：${reason}` }))
   }
 
   const roomDeps: RoomDeps = {
@@ -605,8 +604,14 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     if (runtime.roomHandle?.agent?.session !== undefined) publishRoomTitle(runtime.roomHandle.agent.session)
     // 先落盘再删旧任务：中途失败也不会留下"两不靠"的状态。
     const oldRoom = state.roomSessionId
-    const next: EvolutionStateDoc = {
-      ...state,
+    /**
+     * 搬家真正改动的只有这几项；其余字段留在原处不动。
+     *
+     * 为什么不整份写回（真机 2026-11-28 丢过账）：这份 `next` 是从**进函数时**那份快照展开的，
+     * 而中间 await 了复制文件、开新会话、改标题 —— 那段时间里她可能刚醒过一次。
+     * 整份铺回去就把那笔账抹掉了，于是她"今天还没醒过"。
+     */
+    const moved: Partial<EvolutionStateDoc> = {
       roomSessionId: fresh.sessionId,
       roomDir: dir,
       roomWorkspace: fresh.workspaceId ?? '',
@@ -624,7 +629,8 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       // 记着的那个"说话会话"如果正好是旧房间，就别再往里送了。
       ...(state.talkSessionId === oldRoom ? { talkSessionId: '', talkSeenAt: '' } : {}),
     }
-    await saveState(documents, next)
+    await updateState(documents, (current) => ({ ...current, ...moved }))
+    const next: EvolutionStateDoc = { ...readState(documents) }
     await deleteTask(roomDeps, staleTask)
     await deleteTask(roomDeps, staleCollect)
     log.info(`新开了一间（${dir}，会话 ${fresh.sessionId}）；旧的那间原样留着`)
@@ -927,13 +933,14 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       let raw = readState(documents)
       // 重启后没人记得那次"被压住"：清掉遗留的起点，否则页面会一直显示一个假的起始时刻。
       if (raw.busySince !== '' && !runtime.pausedForBusy) {
-        await saveState(documents, { ...raw, busySince: '' }).catch(() => {})
+        await updateState(documents, (current) => ({ ...current, busySince: '' })).catch(() => {})
         raw = { ...raw, busySince: '' }
       }
       let state = settleAt(raw, now)
       const timeZone = deps.timeZone()
       if (state.energy !== raw.energy || state.sleepingSince !== raw.sleepingSince || state.energyAt !== raw.energyAt) {
-        await saveState(documents, state)
+        const settled = { energy: state.energy, energyAt: state.energyAt, sleepingSince: state.sleepingSince }
+        await updateState(documents, (current) => ({ ...current, ...settled }))
       }
       /**
        * 房间该不该换地方。
@@ -953,7 +960,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
           // 配置填坏了：说清楚，但不动她现在的房间 —— 搬错地方比不搬更糟。
           if (state.lastError !== wanted.reason) {
             state = { ...state, lastError: `"她的房间"解不出来：${wanted.reason}` }
-            await saveState(documents, state)
+            await updateState(documents, (current) => ({ ...current, lastError: state.lastError }))
             log.warn(`"她的房间"解不出来（她仍住在 ${current === '' ? '原处' : current}）：${wanted.reason}`)
           }
         } else if (current !== '' && wanted.path !== current) {
@@ -961,7 +968,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
           if (moved.ok) {
             state = moved.state
           } else {
-            await saveState(documents, { ...state, lastError: `没搬成：${moved.reason}`, lastAttemptAt: now })
+            await updateState(documents, (current) => ({ ...current, lastError: `没搬成：${moved.reason}`, lastAttemptAt: now }))
             log.warn(`${reason}：没搬成——${moved.reason}`)
             return
           }
@@ -1011,7 +1018,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
               deps.timeZone(),
             )
             if (channel.ok) {
-              await saveState(documents, { ...readState(documents), collectTaskId: channel.taskId })
+              await updateState(documents, (current) => ({ ...current, collectTaskId: channel.taskId }))
             }
           }
           return
@@ -1303,12 +1310,11 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       log.warn(`${reason}：排程抛错——${message}`)
       const documents = deps.documents()
       if (documents === undefined) return
-      const current = readState(documents)
-      void saveState(documents, {
+      void updateState(documents, (current) => ({
         ...current,
         lastError: `${reason}：排程抛错——${message}`,
         lastAttemptAt: new Date().toISOString(),
-      }).catch(() => {})
+      })).catch(() => {})
     })
   }
 
@@ -1366,7 +1372,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     }
     const current = readState(documents)
     if (current.roomTitleNote === note) return
-    void saveState(documents, { ...current, roomTitleNote: note }).catch((error: unknown) => {
+    void updateState(documents, (latest) => ({ ...latest, roomTitleNote: note })).catch((error: unknown) => {
       log.warn('没能记下房间名字的结果', error)
     })
   }
@@ -1418,11 +1424,11 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       if (isTalk && documents !== undefined) {
         const known = readState(documents)
         if (known.talkSessionId !== sessionId) {
-          void saveState(documents, {
-            ...known,
+          void updateState(documents, (current) => ({
+            ...current,
             talkSessionId: sessionId,
             talkSeenAt: new Date().toISOString(),
-          }).catch((error: unknown) => log.warn('没能记下他说话的那个会话', error))
+          })).catch((error: unknown) => log.warn('没能记下他说话的那个会话', error))
         }
       }
       // 单线程：她在别处说话的这一刻，房间的闹钟压下去（安静一阵之后再恢复）。
@@ -1439,7 +1445,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
              * 但它有个副作用 —— **你只要不断地说，她就永远没有自己的时间**。
              * 这个时刻摆到工作台上，你能看见它，而不是以为她还好好地过着自己的日子。
              */
-            void saveState(documents, { ...state, busySince: new Date().toISOString() }).catch(() => {})
+            void updateState(documents, (current) => ({ ...current, busySince: new Date().toISOString() })).catch(() => {})
             // 不用去动卡片：她自己的时间由 `fireDueWake` 看着 `busy` 与 `nextAt` 决定跑不跑。
           }
         }
@@ -1562,7 +1568,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         return
       }
       taskId = channel.taskId
-      await saveState(documents, { ...readState(documents), taskId })
+      await updateState(documents, (current) => ({ ...current, taskId }))
     }
     // `nextAt` 空 = 没有承诺（例如今天不再醒），不是"马上醒"。
     if (state.nextAt === '' || !Number.isFinite(Date.parse(state.nextAt))) return
@@ -1582,8 +1588,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       )
       const sent = await sendViaCard(roomDeps, taskId, state.roomSessionId, prompt)
       if (!sent.ok) {
-        const latest = readState(documents)
-        await saveState(documents, { ...latest, lastError: `她的时间投不出去：${sent.reason ?? '未知原因'}` })
+        await updateState(documents, (current) => ({ ...current, lastError: `她的时间投不出去：${sent.reason ?? '未知原因'}` }))
         log.warn(`"她自己的时间"投不出去（${sent.reason ?? '未知原因'}）`)
         return
       }
@@ -1648,12 +1653,10 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         .then(async (outcome) => {
           if (!outcome.ok) {
             log.warn(`"该写日记了"投不出去（${outcome.reason ?? '未知原因'}）`)
-            const latest = readState(gated)
-            await saveState(gated, { ...latest, lastError: `收账提醒投不出去：${outcome.reason ?? '未知原因'}` })
+            await updateState(gated, (current) => ({ ...current, lastError: `收账提醒投不出去：${outcome.reason ?? '未知原因'}` }))
             return
           }
-          const latest = readState(gated)
-          await saveState(gated, { ...latest, collectAt: new Date().toISOString() })
+          await updateState(gated, (current) => ({ ...current, collectAt: new Date().toISOString() }))
           log.info('"该写日记了"已经投给她（她那边是空闲的）')
         })
         .catch((error: unknown) => log.warn('收账提醒投递失败', error))
@@ -1666,7 +1669,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     if (documents !== undefined) {
       const state = readState(documents)
       if (state.busySince !== '') {
-        void saveState(documents, { ...state, busySince: '' }).catch((error: unknown) =>
+        void updateState(documents, (current) => ({ ...current, busySince: '' })).catch((error: unknown) =>
           log.warn('没能清掉"被压住"的起点', error),
         )
       }
@@ -1743,7 +1746,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      * 被送进了自己的旧屋子 —— 等于对着空屋子说了句话。这里发现就当没记过，等他下次开口再定。
      */
     if (state.talkSessionId !== '' && (state.talkSessionId === state.roomSessionId || state.pastRooms.includes(state.talkSessionId))) {
-      await saveState(documents, { ...state, talkSessionId: '', talkSeenAt: '' })
+      await updateState(documents, (current) => ({ ...current, talkSessionId: '', talkSeenAt: '' }))
       return
     }
     const verdict = canDeliver(doc, state.talkSessionId)
@@ -1881,8 +1884,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         log.warn('醒来之后没能排下一次（这一次不影响对话）', error)
         // 日志进不了 docker logs：这一次记账失败必须能被外部看到。
         if (documents !== undefined) {
-          const latest = readState(documents)
-          void saveState(documents, { ...latest, lastError: `记账失败：${message}` }).catch(() => {})
+          void updateState(documents, (current) => ({ ...current, lastError: `记账失败：${message}` })).catch(() => {})
         }
       })
     }
