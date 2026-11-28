@@ -1700,6 +1700,15 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      * 那一天就会被吊到那时候 —— 而"翻篇"是墙钟的事，到点就该办。
      */
     const state = readState(documents)
+    /**
+     * 跨天了就**换一间**：她的房间是"一天一间"（写完日记这一天就收口）。
+     *
+     * 为什么换房要在这里触发：换房写在 `arm` 里，而 `arm` 只在**事件**上跑
+     * （开关、配置、重启、她聊完了）。安静的夜里一件事件都没有 —— 真机 2026-11-29 零点实测：
+     * 跨天检查跑了十分钟，房间、`roomDay` 全都还停在昨天，她会在昨天的屋子里醒来。
+     * 跨天是墙钟的事，就该由墙钟那条路（每 5 分钟）来办。
+     */
+    if (state.roomDay !== '' && state.roomDay !== today) armAndReport('跨天换房')
     if (state.settling !== '' && decideSettling({ settling: state.settling, today, harvested: false, deliveredAt: state.collectAt, now }) === 'close') {
       void close.closeUnwrittenDay(documents, state.settling, now).catch((error: unknown) => {
         log.warn(`翻篇失败（${state.settling}）`, error)
@@ -1708,6 +1717,21 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     const book = readNotes(documents)
     // 今天的不在这里收：她还没过完这一天，等睡下再说。
     if (book.day === '' || book.day === today || isEmptyNotes(book)) return
+    /**
+     * 本子里的那一天**已经归档过了** ⇒ 这几十行是残留，直接清掉。
+     *
+     * 为什么要有这一步：收账判定（`decideSettle`）看到"那一天已经有日记"就返回 `cannot`，
+     * 于是收账实体根本不会跑、也没人去清本子 —— 跨天检查每 5 分钟拿着同一份旧本子再来一次，
+     * 而状态里永远显示"她手上还有昨天的材料"（真机 2026-11-29 零点实测）。
+     * 材料已经进了那天的日记，这里清的是残留，不是内容。
+     */
+    if (readDiary(documents).some((entry) => entry.date === book.day)) {
+      const stale = book.day
+      void saveNotes(documents, EMPTY_NOTES).catch((error: unknown) => {
+        log.warn(`${stale} 的日记已归档，但残留的材料本子没清掉`, error)
+      })
+      return
+    }
     const closing = book.day
     void close.settleDayFor(closing, now, { hers: [...book.hers], talk: [...book.talk] }).catch((error: unknown) => {
       log.warn(`跨天收账失败（${closing}）`, error)
