@@ -1034,11 +1034,11 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       if (sessionId === '') {
           const room = await ensureRoom(roomDeps, sessionId)
           if (!room.ok) {
-            await saveState(documents, {
-              ...state,
+            await updateState(documents, (current) => ({
+              ...current,
               lastError: `${room.reason}（看得见的服务：${visibility()}）`,
               lastAttemptAt: now,
-            })
+            }))
             log.warn(`${reason}：房间没开出来——${room.reason}`)
             return
           }
@@ -1069,14 +1069,15 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
            * 建完**立刻落盘**：房间是新的，状态里却还空着 —— 只要后面任意一步抛错，
            * 外部就会看到"有房间、没记录"的半截现场（真机 2026-11-25 连踩两次）。
            */
-          state = {
-            ...state,
+          const roomFields = {
             roomSessionId: sessionId,
             roomDay: dayKeyOf(now, deps.timeZone()),
             roomDir: room.dir ?? '',
             roomWorkspace: room.workspaceId ?? '',
+            ...(createdNames.length > 0 ? { capabilities: createdNames } : {}),
           }
-          await saveState(documents, state)
+          state = { ...state, ...roomFields }
+          await updateState(documents, (current) => ({ ...current, ...roomFields }))
       }
       // 房间如果是在这一次里刚建出来的，名字在 `ensureRoom` 之后已经对齐过（见上面的 `roomHandle`）。
       /**
@@ -1099,7 +1100,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       } else if (sessionId !== '' && state.roomDay === '') {
         // 老数据没有这个字段：把当前这间认下，别凭空多开一间。
         state = { ...state, roomDay: today }
-        await saveState(documents, state)
+        await updateState(documents, (current) => ({ ...current, roomDay: today }))
       }
       /**
        * 她的时间由**插件自己记**。
@@ -1131,24 +1132,24 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       // 通道先摆好：不会自己响，什么时候跑由插件决定。
       const wake = await ensureChannel(roomDeps, 'wake', sessionId, wakePrompt, deps.timeZone())
       if (!wake.ok) {
-        await saveState(documents, {
-          ...state,
+        await updateState(documents, (current) => ({
+          ...current,
           roomSessionId: sessionId,
           nextAt,
           lastError: wake.reason,
           lastAttemptAt: now,
-        })
+        }))
         log.warn(`${reason}：她那"自己的时间"的卡片没摆好——${wake.reason}`)
         return
       }
-      await saveState(documents, {
-        ...state,
+      await updateState(documents, (current) => ({
+        ...current,
         roomSessionId: sessionId,
         taskId: wake.taskId,
         nextAt,
         lastError: '',
         lastAttemptAt: now,
-      })
+      }))
       // 这一轮唤醒词里已经带上"日记被翻过"的提醒，她从现在起就知道了。
       await close.markNoticed(documents, unseen, now)
       log.info(`${reason}：她下一次醒来 ${nextAt === '' ? '（今天不再醒）' : nextAt}`)
