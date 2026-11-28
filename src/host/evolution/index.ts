@@ -39,7 +39,7 @@ import {
   type DayMaterial,
   type DiaryEntry,
 } from './diary.js'
-import { capabilityLines, describeCapabilities, visibleToolNames } from './capabilities.js'
+import { capabilityLines, describeCapabilities, visibleToolNames, roomToolNames } from './capabilities.js'
 import { channelAlive, ensureChannel, noteActivity, sendViaCard, sessionIdle } from './delivery.js'
 import { settleWakeState, sleepGapSeconds } from './lifecycle.js'
 import { installEvolutionSection, type GrowView } from './section.js'
@@ -125,6 +125,12 @@ export interface EvolutionDeps {
   homeDir(): string | undefined
   /** 配置里"她的房间"那一格（原样；空串 = 老位置）。 */
   room(): string
+  /**
+   * 预设注册好了没有（`installPresets` 的 ready）。
+   *
+   * 开她的房间要用：挂预设只有"会话第一轮之前"那一次机会，抢在注册前面就永远挂不上。
+   */
+  presetsReady?(): Promise<void>
   /** 改配置（深合并进覆盖层）：面板上的"她的房间""一天最多醒几次"都走它。 */
   writeSettings(patch: Record<string, unknown>): Promise<void>
   /**
@@ -445,8 +451,25 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     }
     return service
   }
+  /**
+   * 记一次"预设没挂上"。
+   *
+   * 为什么不能只写日志：这个插件的日志进不了 `docker logs`（见 `state.ts` 的说明）。
+   * 静默失败会让"她手里没有文件工具"这种事故查不到源头 —— 真机 2026-11-28 就卡在这，
+   * 只好靠她自己在对话里说"那天手里没工具"才定位到。
+   * 所以两处都留：`console.error` 给 `docker logs`，状态的 `lastError` 给工作台。
+   * @param reason - 失败原因（原文，不再包装）。
+   */
+  const recordPresetFailure = (reason: string): void => {
+    console.error(`[humanity] 挂预设失败：${reason}`)
+    const documents = deps.documents()
+    if (documents === undefined) return
+    void saveState(documents, { ...readState(documents), lastError: `预设没挂上：${reason}` })
+  }
+
   const roomDeps: RoomDeps = {
     schedule,
+    presetsReady: deps.presetsReady,
     /**
      * 把「Humanity 沉浸」预设**真的挂到**她的 agent 上。
      *
@@ -458,11 +481,15 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       const service = ctx.get('agentPresets') as
         | { select?: (target: unknown, preset: string) => Promise<string> }
         | undefined
-      if (service === undefined || typeof service.select !== 'function') return false
+      if (service === undefined || typeof service.select !== 'function') {
+        recordPresetFailure('agentPresets 服务不在或没有 select（宿主接口变了？）')
+        return false
+      }
       try {
         await service.select(agent, HUMANITY_PRESET_ID)
         return true
       } catch (error) {
+        recordPresetFailure(error instanceof Error ? error.message : String(error))
         log.warn('挂预设失败（她这一轮会少工具）', error)
         return false
       }
@@ -1022,8 +1049,13 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
            * 为什么要在这里取：唤醒词是排队那一刻就写好的，而启动时没有活的 agent。
            * 不在这里取，她第一次醒来的唤醒词里就**没有"你能做的事"这一段**
            * （真机 2026-11-25 就是这样：新装的第一觉，清单是空的）。
+           *
+           * ⚠️ 探针必须是 `agent`，不是句柄（真机 2026-11-28）：句柄不是工具服务的 scope，
+           * 传错就退化成"全局视图"—— 她的清单里出现 `team_task_*` 这种别的会话才有的工具，
+           * 而 `read`/`write` 一个都不在。症状更坏的地方在于它是**自证**的：
+           * 唤醒词按这份清单写"你能做这些"，于是她自己也以为不能读写（她原话："那天手里没工具"）。
            */
-          const createdNames = visibleToolNames(ctx.get('tools'), runtime.roomHandle)
+          const createdNames = roomToolNames(ctx.get('tools'), runtime.roomHandle)
           if (createdNames.length > 0) state = { ...state, capabilities: createdNames }
           /**
            * 房间刚建出来 —— 名字就在这里对齐（这是唯一能拿到"活的会话对象"的时刻）。

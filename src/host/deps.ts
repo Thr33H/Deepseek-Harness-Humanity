@@ -187,6 +187,7 @@ export function evolutionDeps(
   state: HostState,
   clock?: Clock,
   homeDir?: () => string | undefined,
+  presetsReady?: () => Promise<void>,
 ): EvolutionDeps {
   return {
     documents: (): DocumentStore | undefined => state.store?.documents,
@@ -206,6 +207,7 @@ export function evolutionDeps(
     timeZone: () => clock?.report().effective,
     homeDir: () => homeDir?.(),
     room: () => settings.read().modules.evolution.room,
+    ...(presetsReady === undefined ? {} : { presetsReady }),
     // 面板改配置（房间、醒来次数）走插件自己的那条桥：它两边（官方 settings / 自有数据面）都实现了。
     writeSettings: (patch) => settings.write(patch),
     started: () => humanityStarted(state),

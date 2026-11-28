@@ -192,6 +192,14 @@ export interface RoomDeps {
    * @returns 选成了没有（拿不到服务或失败时为 `false`，调用方只记日志）。
    */
   selectPreset?(agent: unknown): Promise<boolean>
+  /**
+   * 预设注册好了没有。
+   *
+   * 为什么开房间前要等它：注册是异步的，建房间抢在前面会 `select` 失败；
+   * 而会话一旦跑过一轮，宿主就再不许改预设（`agent-preset/locked`）——
+   * 那间房从此没有文件工具（真机 2026-11-28：她"自己写日记"写不成）。
+   */
+  presetsReady?(): Promise<void>
   /** 配置里"她的房间"那一格（原样，现读）。 */
   roomSetting(): string
   /** 日志。 */
@@ -706,6 +714,25 @@ export async function resumeAgent(deps: RoomDeps, sessionId: string): Promise<Ag
   return resumed
 }
 
+/** 挂预设最多试几次、每次间隔（毫秒）。 */
+const ATTACH_ATTEMPTS = 4
+const ATTACH_RETRY_MS = 400
+
+/**
+ * 等预设注册落定，最多等这么久。
+ *
+ * 不能无限等：注册表如果一直不来（宿主换了接口、这段被裁掉），模块自己还得照常跑 ——
+ * 卡死整个自进化比缺几件工具更糟。
+ */
+const PRESET_READY_TIMEOUT_MS = 5_000
+
+/** 等预设就绪；没提供、或等到上限，都照常往下走。 */
+async function waitForPresets(deps: RoomDeps): Promise<void> {
+  const ready = deps.presetsReady?.()
+  if (ready === undefined) return
+  await Promise.race([ready.catch(() => {}), sleep(PRESET_READY_TIMEOUT_MS)])
+}
+
 /**
  * 把预设挂到这个 agent 上（拿不到服务、或它自己失败时只记日志）。
  *
@@ -713,14 +740,29 @@ export async function resumeAgent(deps: RoomDeps, sessionId: string): Promise<Ag
  * @param deps - 外部事实。
  * @param handle - 刚建/刚恢复的那个 agent 句柄。
  */
-async function attachPreset(deps: RoomDeps, handle: AgentHandleLike | undefined): Promise<void> {
-  if (deps.selectPreset === undefined || handle?.agent === undefined) return
-  try {
-    const ok = await deps.selectPreset(handle.agent)
-    if (!ok) deps.log.warn('预设没挂上：她这一轮会缺文件工具（读写文件都要它）')
-  } catch (error) {
-    deps.log.warn('预设没挂上（select 抛错）', error)
+async function attachPreset(deps: RoomDeps, handle: AgentHandleLike | undefined): Promise<boolean> {
+  if (deps.selectPreset === undefined || handle?.agent === undefined) return false
+  /**
+   * 试几次再认输：预设注册刚落下时（或她的 agent 刚建出来时）第一次可能撞空，
+   * 而这条路**只有一次机会** —— 会话跑过一轮之后 `select` 会以 `agent-preset/locked` 拒绝。
+   */
+  let lastError: unknown
+  for (let attempt = 1; attempt <= ATTACH_ATTEMPTS; attempt += 1) {
+    try {
+      if (await deps.selectPreset(handle.agent)) return true
+    } catch (error) {
+      lastError = error
+    }
+    if (attempt < ATTACH_ATTEMPTS) await sleep(ATTACH_RETRY_MS)
   }
+  /**
+   * 失败必须**看得见**：插件的日志进不了 `docker logs`（见 `state.ts` 的说明），
+   * 只写 `log.warn` 等于没写 —— 真机 2026-11-28 就是因为这条静默，查了半天才发现她手里没有文件工具。
+   */
+  const reason = lastError === undefined ? 'select 返回了 false' : describeError(lastError)
+  console.error(`[humanity] 预设没挂上（她这一轮会缺文件工具）：${reason}`)
+  deps.log.warn(`预设没挂上（她这一轮会缺文件工具）：${reason}`)
+  return false
 }
 
 /**
@@ -898,6 +940,8 @@ export async function ensureRoom(
 > {
   const registry = deps.agents()
   if (registry === undefined) return { ok: false, reason: '这个部署没有 Agent 注册表（agents 不在）' }
+  // 挂预设**只有一次机会**（会话跑过一轮就锁）：先等它注册好，再谈恢复或新建。
+  await waitForPresets(deps)
   /**
    * 房间的模型：用部署默认选择。
    *

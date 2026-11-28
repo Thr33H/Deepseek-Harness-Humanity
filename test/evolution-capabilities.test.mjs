@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { capabilityLines, describeCapabilities, toolNamesOf, visibleToolNames } from '../lib/evolution/capabilities.js'
+import { capabilityLines, describeCapabilities, roomToolNames, toolNamesOf, visibleToolNames } from '../lib/evolution/capabilities.js'
 
 test('从工具定义里取名字：去重、保序、丢掉空名', () => {
   assert.deepEqual(
@@ -54,4 +54,24 @@ test('取工具清单必须以"她这个 agent"为作用域，不能省略', () 
     [],
     '取清单抛错也不该影响她过日子',
   )
+})
+
+test('房间句柄不能直接当工具服务的 scope：真正的 scope 是句柄里的 agent', () => {
+  // 模拟宿主：scope 是那个 agent（带 session）才返回她自己的工具；否则退化成全局视图。
+  const tools = {
+    definitions: (scope) =>
+      scope !== undefined && scope.session !== undefined
+        ? [{ name: 'read' }, { name: 'write' }]
+        : [{ name: 'working_directory' }, { name: 'team_task_create' }],
+  }
+  const agent = { session: { id: 'session-1' } }
+  // 正确：交进句柄，由它取 handle.agent。
+  assert.deepEqual(roomToolNames(tools, { agent }), ['read', 'write'])
+  // 旧写法把**句柄**直接交给 visibleToolNames：句柄没有 session，退化成全局视图。
+  assert.deepEqual(visibleToolNames(tools, { agent }), ['working_directory', 'team_task_create'])
+  // 反过来把 agent 当句柄传：拿不到 handle.agent，给空清单（宁可不列，也别列错的）。
+  assert.deepEqual(roomToolNames(tools, agent), [])
+  // 句柄还没有 agent（房间没建出来）：空清单，不猜。
+  assert.deepEqual(roomToolNames(tools, undefined), [])
+  assert.deepEqual(roomToolNames(tools, {}), [])
 })

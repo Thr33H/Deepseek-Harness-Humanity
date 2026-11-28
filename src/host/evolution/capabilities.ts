@@ -113,6 +113,21 @@ export function visibleToolNames(tools: unknown, agent: unknown): string[] {
 }
 
 /**
+ * 从一个**房间句柄**上取下她此刻真正可见的工具名。
+ *
+ * 为什么要单独一层：句柄不是工具服务的 scope。句柄直接当 scope 传进去，`definitions()`
+ * 会退化成"整个部署的视图"—— 她的清单里冒出 `team_task_*`，而 `read`/`write` 一个都没有
+ * （真机 2026-11-28）。坏处是它会**自证**：唤醒词照着这份清单写"你能做这些"，
+ * 于是她自己也以为不能读写（她原话："那天手里没工具"）。
+ * @param tools - 工具服务（`ctx.get('tools')`）。
+ * @param handle - 她的房间句柄（`{ agent, … }`；拿不到时给空数组）。
+ * @returns 工具名列表。
+ */
+export function roomToolNames(tools: unknown, handle: { agent?: unknown } | undefined): string[] {
+  return visibleToolNames(tools, handle?.agent)
+}
+
+/**
  * 把清单渲染成提示词里的几行。
  *
  * 一个工具一行：不按用途合并 —— 合并就要维护"哪几个算一类"，那又是一种写死。

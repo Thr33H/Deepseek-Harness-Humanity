@@ -359,7 +359,12 @@ export function apply(ctx: Context, config: HumanityConfig): void {
   // 记忆模块：同样一个入口。模式与存储句柄都**现读不缓存**（P-030）。
   state.memory = installMemory(ctx, log, memoryDeps(settings, state, clockHandle))
   // 自进化（第 0 期）：她的房间 + 一次一约的醒来。跨模块事实全部现读（P-048）。
-  state.evolution = installEvolution(ctx, log, evolutionDeps(settings, state, clockHandle, dshHome))
+  state.evolution = installEvolution(
+    ctx,
+    log,
+    // 预设句柄在下面才赋值（要先有人格可读）；这里只给一个**现取**的入口，不缓存。
+    evolutionDeps(settings, state, clockHandle, dshHome, () => presets?.ready() ?? Promise.resolve()),
+  )
   syncModulesEnabled(state, settings.read())
 
   // 预设（2026-11-14）：未封存只有"取内容"的工具，封存后换成沉浸式清单。

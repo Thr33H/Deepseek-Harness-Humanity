@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Humanity 自己的 agent 预设。封存前只有一个（极简），封存后有两个（沉浸 / 功能）。
  *
  * ### 为什么用代码注册，而不是写进 `cordis.patch.yml`
@@ -156,6 +156,15 @@ interface PresetRegistry {
 export interface PresetHandle {
   /** 按当前封存状态对齐一次（幂等；同一状态重复调用不重复注册）。 */
   sync(): void
+  /**
+   * 首次注册**落定**（成功或失败都会 resolve）。
+   *
+   * 为什么需要它：她房间建出来之后要立刻按预设装配；而注册是异步的，
+   * 建房间如果抢在注册前面，`agentPresets.select` 会因为"没有这个预设"失败，
+   * 而会话跑过一轮之后它就锁死了 —— 那间房从此没有文件工具（真机 2026-11-28）。
+   * @returns 首次注册结束时 resolve 的 promise。
+   */
+  ready(): Promise<void>
   dispose(): void
 }
 
@@ -178,6 +187,11 @@ export function installPresets(ctx: Context, log: Log, sealed: () => boolean): P
    * `ctx.inject` 是**软**依赖：服务一直不来就只是这段能力不生效，不会让插件停在 waiting。
    */
   let handle: PresetHandle | undefined
+  /** 首次注册落定后 resolve；注册表根本不来时它不会 resolve，由调用方自己限时。 */
+  let settle: () => void = () => {}
+  const ready = new Promise<void>((resolve) => {
+    settle = resolve
+  })
 
   // 注入回调的返回值是"服务消失时"的清理动作；插件整体卸载由调用方的 ctx.effect 负责。
   ctx.inject(['agentPresets'], (sctx) => {
@@ -188,14 +202,18 @@ export function installPresets(ctx: Context, log: Log, sealed: () => boolean): P
         'humanity 预设未注册：agentPresets 已就绪但缺 register 方法（接口变了？）',
         new Error('agentPresets.register unavailable'),
       )
+      // 服务在、但接口不对：这一次注定注册不成，别再让等的人空等。
+      settle()
       return
     }
     handle = createSwitcher(log, registry, sealed)
+    void handle.ready().finally(() => settle())
     return () => handle?.dispose()
   })
 
   return {
     sync: () => handle?.sync(),
+    ready: () => ready,
     dispose: () => {
       handle?.dispose()
       handle = undefined
@@ -286,9 +304,12 @@ function createSwitcher(log: Log, registry: PresetRegistry, sealed: () => boolea
 
   // 注册是异步的：先排进队列，避免与首次同步竞争。
   sync()
+  /** 首次注册的队尾：`ready()` 等它。之后 `sync()` 再排队也不影响这个快照。 */
+  const firstSync = queue
 
   return {
     sync,
+    ready: () => firstSync,
     dispose: () => {
       disposed = true
       const stops = [unregisterMain, unregisterFunctional]
