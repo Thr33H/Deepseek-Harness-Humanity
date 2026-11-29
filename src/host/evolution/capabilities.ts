@@ -87,16 +87,38 @@ export function describeCapabilities(names: readonly string[], who = ''): Capabi
  * ⚠️ 探针必须是那个 agent，不能省。`definitions(scope)` 的注释写明"scope = 调用的 agent；
  * 省略 = 全局视图"。省了就会拿到整个部署的工具（真机 2026-11-26 实测：她的清单里冒出
  * `univer_*`、`team_task_*`、`bili_watch` —— 那些是别的会话的工具，她根本调不到）。
+ *
+ * ⚠️ **还必须剔掉"条件注册"的工具**（真机 2026-11-29）：`definitions(scope)` 不带某一步的
+ * `ResolvedToolSet` 时，会把**注册过、但这一个会话没激活**的工具也列出来 —— 例如
+ * `team_task_*` 注册时带 `{ when: ({ agent }) => enabled(agent) }`，只在开了"团队"的会话里生效。
+ * 结果唤醒词告诉她"你能用 team_task_list"，她照着去调，回的是 `unknown tool`（空耗一步）。
+ * `executable(name, scope)` 在没有 toolSet 时对条件注册一律返回 `undefined`，正好当这把筛子。
  * @param tools - 工具服务（`ctx.get('tools')`）。
  * @param agent - 她的 agent。
  * @returns 工具定义列表；拿不到时给空数组。
  */
 export function visibleToolDefinitions(tools: unknown, agent: unknown): readonly unknown[] {
-  const service = tools as { definitions?: (scope?: unknown) => readonly unknown[] } | undefined
+  const service = tools as
+    | {
+        definitions?: (scope?: unknown) => readonly unknown[]
+        executable?: (name: string, scope?: unknown) => unknown
+      }
+    | undefined
   if (service === undefined || typeof service.definitions !== 'function') return []
   if (agent === undefined || agent === null) return []
   try {
-    return service.definitions(agent)
+    const definitions = service.definitions(agent)
+    if (typeof service.executable !== 'function') return definitions
+    // 能执行才算数：条件注册的工具在这里被剔掉（见上面的说明）。
+    return definitions.filter((definition) => {
+      const name = (definition as { name?: unknown } | undefined)?.name
+      if (typeof name !== 'string') return false
+      try {
+        return service.executable?.(name, agent) !== undefined
+      } catch {
+        return false
+      }
+    })
   } catch {
     return []
   }

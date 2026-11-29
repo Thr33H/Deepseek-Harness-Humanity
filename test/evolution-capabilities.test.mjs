@@ -75,3 +75,21 @@ test('房间句柄不能直接当工具服务的 scope：真正的 scope 是句�
   assert.deepEqual(roomToolNames(tools, undefined), [])
   assert.deepEqual(roomToolNames(tools, {}), [])
 })
+
+test('条件注册的工具不算"她能用"：注册过但这一步没激活的，要剔掉（2026-11-29 真机）', () => {
+  // 宿主的形状：team_task_* 这类注册时带 `when:`，只对开了团队的会话生效。
+  // definitions(scope) 不带某一步的 toolSet 时会把它们一并列出来，于是唤醒词告诉她"你能用"，
+  // 她照着去调，回的是 unknown tool。
+  const agent = { id: 'session-1' }
+  const tools = {
+    definitions: () => [{ name: 'read' }, { name: 'team_task_list' }, { name: 'write' }],
+    executable: (name) => (name.startsWith('team_task_') ? undefined : { name }),
+  }
+  assert.deepEqual(visibleToolNames(tools, agent), ['read', 'write'], '条件注册的必须剔除')
+})
+
+test('拿不到 executable 的服务：退回"看到什么算什么"（不能因为筛不了就全丢）', () => {
+  const agent = { id: 'session-1' }
+  const tools = { definitions: () => [{ name: 'read' }, { name: 'write' }] }
+  assert.deepEqual(visibleToolNames(tools, agent), ['read', 'write'])
+})
