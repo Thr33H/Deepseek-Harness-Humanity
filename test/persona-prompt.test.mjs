@@ -84,16 +84,16 @@ test('渲染：见面这段只说"处境 + 要做的三件事"，不写成说明
   // 收尾：写下来、封存、只写自己
   assert.match(text, /humanity_persona_init/, '收尾动作靠 init')
   assert.match(text, /只有对方能改/, '封存的后果要交代')
-  assert.match(text, /只写你自己/, '初始化只记她自己')
-  assert.match(text, /先不写/, '对方的事先不记')
+  assert.match(text, /两层别混/, '两层分工要说清')
+  assert.match(text, /归 update/, '对方的事走 update')
   // 不写成流程说明
   assert.doesNotMatch(text, /Humanity 工作台/, '不再交代去工作台改')
   assert.doesNotMatch(text, /^\d\. /m, '不写编号步骤：那读起来像说明书')
 })
 
-test('渲染：引导语只提 init 这一个工具名（初始化只记她自己）', () => {
-  assert.ok(INIT_TEXT.includes(PERSONA_INIT_TOOL), '写下来用 init')
-  assert.equal(INIT_TEXT.includes(PERSONA_UPDATE_TOOL), false, '2026-11-29：对方的事（称呼/关系）初始化时不记')
+test('渲染：引导语里两个工具名都要在，记忆不在（2026-11-29 定）', () => {
+  assert.ok(INIT_TEXT.includes(PERSONA_INIT_TOOL), '写自己用 init')
+  assert.ok(INIT_TEXT.includes(PERSONA_UPDATE_TOOL), '对方的事用 update 一起写（两处口径已对齐）')
   assert.equal(INIT_TEXT.includes('humanity_remember'), false, '第一次见面的引导语也不教记忆（2026-11-22 拆开）')
 })
 
@@ -416,11 +416,11 @@ test('init 工具描述划清底色与信息（真机：AI 曾把称呼写进底
   for (const key of CORE_IDENTITY_KEYS) assert.ok(INIT_DESCRIPTION.includes(key), `描述里缺少核心字段「${key}」`)
 })
 
-test('引导语只让她写自己：称呼与关系明确"先不写"（2026-11-29 定）', () => {
-  assert.match(INIT_TEXT, /只写你自己/, '初始化只记她自己')
-  assert.match(INIT_TEXT, /怎么称呼他/, '点明这类属于对方的事')
-  assert.match(INIT_TEXT, /先不写/, '明确先不记')
-  assert.doesNotMatch(INIT_TEXT, /humanity_persona_update/, '初始化不写信息层')
+test('引导语让她把两层都写：谁是 init、你们之间是 update（2026-11-29 定）', () => {
+  assert.match(INIT_TEXT, /humanity_persona_init/, '写自己用 init')
+  assert.match(INIT_TEXT, /humanity_persona_update/, '写对方的事用 update')
+  assert.match(INIT_TEXT, /怎么称呼他/, '点明那几项属于对方的事')
+  assert.match(INIT_TEXT, /两层别混/, '两层分工要明说')
 })
 
 test('平台限制（已接受）：极简模式的 complete section 会吞掉我们注入的段', async () => {
