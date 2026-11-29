@@ -470,6 +470,8 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
   const roomDeps: RoomDeps = {
     schedule,
     presetsReady: deps.presetsReady,
+    /** 恢复房间之后要验"她手上有没有预设工具"（见 `ensureRoom` 的说明）。 */
+    toolNamesOf: (agent: unknown) => visibleToolNames(ctx.get('tools'), agent),
     /**
      * 把「Humanity 沉浸」预设**真的挂到**她的 agent 上。
      *
@@ -1038,7 +1040,16 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       }
       // 房间必须先有：这个部署的调度服务不能自己创建会话（真机报错见 `room.ts` 的说明）。
       let sessionId = state.roomSessionId
-      if (sessionId === '') {
+      /**
+       * 房间必须是**活的、且带着预设工具**。
+       *
+       * 为什么不等投递时再说：重启之后房间是冷的，投递那条路只会"恢复"，而恢复出来的会话
+       * 挂不上预设（宿主只允许给还没跑过一轮的会话换预设）—— 真机 2026-11-29：重启后她那一轮
+       * 只剩 7 个工具，`write` 回 `unknown tool`。所以在这里先把它拿起来；
+       * `ensureRoom` 验不过会自己换一间新的（目录不变，文件都在）。
+       */
+      const live = sessionId === '' ? undefined : roomDeps.agents()?.get(sessionId)
+      if (sessionId === '' || live === undefined) {
           const room = await ensureRoom(roomDeps, sessionId)
           if (!room.ok) {
             await updateState(documents, (current) => ({
@@ -1082,6 +1093,10 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
             roomDir: room.dir ?? '',
             roomWorkspace: room.workspaceId ?? '',
             ...(createdNames.length > 0 ? { capabilities: createdNames } : {}),
+            // 顶替掉的旧房间要记下来：她留给他的话不该再往旧屋里送（2026-11-27 的教训）。
+            ...(room.replaced === undefined
+              ? {}
+              : { pastRooms: [...state.pastRooms.filter((id) => id !== room.replaced), room.replaced].slice(-8) }),
           }
           state = { ...state, ...roomFields }
           await updateState(documents, (current) => ({ ...current, ...roomFields }))

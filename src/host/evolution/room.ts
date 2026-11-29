@@ -193,6 +193,14 @@ export interface RoomDeps {
    */
   selectPreset?(agent: unknown): Promise<boolean>
   /**
+   * 某个 agent 此刻可见的工具名（宿主侧用工具服务现取）。
+   *
+   * 恢复房间之后要拿它验一把：**恢复出来的会话可能挂不上预设**（宿主只允许给"还没跑过一轮"
+   * 的会话换预设），那种 agent 身上只剩宿主级工具 —— 她连 `write` 都调不了。
+   * 拿不到（宿主没提供）时返回 `undefined`，调用方按"可用"处理，别把人无故踢出房间。
+   */
+  toolNamesOf?(agent: unknown): string[]
+  /**
    * 预设注册好了没有。
    *
    * 为什么开房间前要等它：注册是异步的，建房间抢在前面会 `select` 失败；
@@ -726,6 +734,21 @@ const ATTACH_RETRY_MS = 400
  */
 const PRESET_READY_TIMEOUT_MS = 5_000
 
+/**
+ * 恢复出来的 agent 有没有预设里的工具。
+ *
+ * 判据用 `read`：它只可能来自预设（沉浸与功能两套都带 `tool-fs`），宿主平面不会给她。
+ * 拿不到工具清单（宿主没提供 `toolNamesOf`）时按"可用"处理 —— 不能因为测不了就把她的房间换掉。
+ * @param deps - 外部事实。
+ * @param handle - 恢复出来的句柄。
+ * @returns 能用为 `true`。
+ */
+function hasPresetTools(deps: RoomDeps, handle: AgentHandleLike | undefined): boolean {
+  const names = deps.toolNamesOf?.(handle?.agent)
+  if (names === undefined) return true
+  return names.includes('read')
+}
+
 /** 等预设就绪；没提供、或等到上限，都照常往下走。 */
 async function waitForPresets(deps: RoomDeps): Promise<void> {
   const ready = deps.presetsReady?.()
@@ -981,7 +1004,15 @@ export async function ensureRoom(
   deps: RoomDeps,
   knownSessionId: string,
 ): Promise<
-  | { ok: true; sessionId: string; handle?: AgentHandleLike; dir?: string; workspaceId?: string }
+  | {
+      ok: true
+      sessionId: string
+      handle?: AgentHandleLike
+      dir?: string
+      workspaceId?: string
+      /** 被顶替掉的旧房间（换过房时调用方要把它记进 `pastRooms`）。 */
+      replaced?: string
+    }
   | { ok: false; reason: string }
 > {
   const registry = deps.agents()
@@ -999,14 +1030,30 @@ export async function ensureRoom(
   if (knownSessionId !== '' && registry.get(knownSessionId) !== undefined) {
     return { ok: true, sessionId: knownSessionId }
   }
+  /** 被顶替的旧会话；调用方要把它记进 `pastRooms`（否则"她留给他的话"会往旧屋里送）。 */
+  let replaced: string | undefined
   if (knownSessionId !== '') {
     try {
       const resumed = await resumeAgent(deps, knownSessionId)
-      deps.log.info(`她的房间已恢复（会话 ${knownSessionId}）`)
-      return { ok: true, sessionId: knownSessionId, handle: resumed }
+      if (hasPresetTools(deps, resumed)) {
+        deps.log.info(`她的房间已恢复（会话 ${knownSessionId}）`)
+        return { ok: true, sessionId: knownSessionId, handle: resumed }
+      }
+      /**
+       * 恢复出来**没有预设工具** ⇒ 这间房不能再用。
+       *
+       * 宿主只允许给"还没跑过一轮"的会话换预设（`agent-preset/locked`），它自己的会话控制器
+       * 遇到跑过的会话干脆不恢复、直接开新的。我们照同一条规矩办：换一间新的 ——
+       * 目录不变，她的文件、记忆、日记全在（真机 2026-11-29：重启后那一轮只剩 7 个工具，
+       * `write` 直接回 `unknown tool`）。
+       */
+      deps.log.warn(`她的房间恢复出来没有预设工具（会话 ${knownSessionId}）：换一间新的，文件都还在`)
+      resumed.dispose?.()
+      replaced = knownSessionId
     } catch (error) {
       // 恢复不了就重开一间：房间是"她的地方"，丢了不该让她从此不再有日子。
       deps.log.warn(`她的房间恢复失败，将重开一间（旧会话 ${knownSessionId}）`, error)
+      replaced = knownSessionId
     }
   }
   const cwd = await ensureRoomDir(deps)
@@ -1034,6 +1081,7 @@ export async function ensureRoom(
       handle,
       ...(cwd === undefined ? {} : { dir: cwd }),
       ...(workspaceId === undefined ? {} : { workspaceId }),
+      ...(replaced === undefined ? {} : { replaced }),
     }
   } catch (error) {
     deps.log.warn('她的房间没开出来（这次不排程）', error)
