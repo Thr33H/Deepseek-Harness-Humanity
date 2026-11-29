@@ -473,6 +473,20 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     /** 恢复房间之后要验"她手上有没有预设工具"（见 `ensureRoom` 的说明）。 */
     toolNamesOf: (agent: unknown) => visibleToolNames(ctx.get('tools'), agent),
     /**
+     * 恢复会话时把「Humanity 沉浸」装回去。
+     *
+     * 宿主自己的恢复路径就是这么做的（`composeAgent` → `resume({ setup })`，
+     * 里面 `presets.mount(agentCtx, id)`）。不装这一步，重启后恢复出来的 agent 手上
+     * 只剩宿主级工具 —— 真机 2026-11-29：她那一轮只有 7 个工具，`write` 报 unknown tool。
+     */
+    mountPreset: async (agentCtx: unknown): Promise<void> => {
+      const service = ctx.get('agentPresets') as
+        | { mount?: (target: unknown, preset: string) => Promise<unknown> }
+        | undefined
+      if (service?.mount === undefined) return
+      await service.mount(agentCtx, HUMANITY_PRESET_ID)
+    },
+    /**
      * 把「Humanity 沉浸」预设**真的挂到**她的 agent 上。
      *
      * 为什么不靠 `create({ meta: { agentPreset } })`：那只是给会话贴了个名字，

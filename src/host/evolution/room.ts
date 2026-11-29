@@ -156,6 +156,12 @@ export interface AgentRegistryLike {
   resume(options: {
     resumeSessionId: string
     agentOptions?: RoomAgentOptions
+    /**
+     * 重建 agent 时的装配步骤（宿主自己恢复会话时也走这一格：`presets.mount(agentCtx, id)`）。
+     *
+     * 不带它的恢复等于"把人叫醒但不给装道具"：agent 手上只剩宿主平面那几个工具。
+     */
+    setup?: (agentCtx: unknown) => Promise<void>
   }): Promise<AgentHandleLike>
 }
 
@@ -200,6 +206,14 @@ export interface RoomDeps {
    * 拿不到（宿主没提供）时返回 `undefined`，调用方按"可用"处理，别把人无故踢出房间。
    */
   toolNamesOf?(agent: unknown): string[]
+  /**
+   * 把「Humanity 沉浸」装到**恢复出来的** agent 上（宿主 `agentPresets.mount` 的窄面）。
+   *
+   * 为什么恢复时要装：重启之后 agent 是重建的，预设不会自动回来 —— 宿主自己的会话控制器
+   * 恢复时也是先 `composeAgent(...)` 再 `resume({ setup })`（见 rc.5 的
+   * `dsh-api-session-controller`）。我们照同一条路走。
+   */
+  mountPreset?(agentCtx: unknown): Promise<void>
   /**
    * 预设注册好了没有。
    *
@@ -717,6 +731,8 @@ export async function resumeAgent(deps: RoomDeps, sessionId: string): Promise<Ag
   const resumed = await registry.resume({
     resumeSessionId: sessionId,
     ...(agentOptions === undefined ? {} : { agentOptions }),
+    // 装配放在 resume 的 setup 里（宿主的正规入口）；成败都不拦着这一轮。
+    ...(deps.mountPreset === undefined ? {} : { setup: deps.mountPreset }),
   })
   await attachPreset(deps, resumed)
   return resumed
