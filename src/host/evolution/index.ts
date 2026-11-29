@@ -1077,7 +1077,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
            * 而 `read`/`write` 一个都不在。症状更坏的地方在于它是**自证**的：
            * 唤醒词按这份清单写"你能做这些"，于是她自己也以为不能读写（她原话："那天手里没工具"）。
            */
-          const createdNames = roomToolNames(ctx.get('tools'), runtime.roomHandle)
+          const createdNames = await roomToolNames(ctx.get('tools'), runtime.roomHandle, roomDeps.modelSelection())
           if (createdNames.length > 0) state = { ...state, capabilities: createdNames }
           /**
            * 房间刚建出来 —— 名字就在这里对齐（这是唯一能拿到"活的会话对象"的时刻）。
@@ -1224,7 +1224,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      * 启动时没有活的会话（`agent.ctx` 拿不到），只能靠这份缓存把下一次唤醒词排好；
      * 取不到就沿用上一次的 —— 清单永远反映"实际装了什么"，不是我们写死的那几个。
      */
-    const liveTools = visibleToolNames(ctx.get('tools'), agent)
+    const liveTools = await visibleToolNames(ctx.get('tools'), agent, roomDeps.modelSelection())
     if (liveTools.length > 0) after.capabilities = liveTools
     // 这一轮她动了几次手：写进状态（工作台据此如实显示），然后清零。
     after.lastTurnTools = runtime.roomToolUses
@@ -1870,9 +1870,9 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     })
     .catch(() => {})
 
-  const capabilityMessage = (agent: unknown): unknown | undefined => {
+  const capabilityMessage = async (agent: unknown): Promise<unknown | undefined> => {
     if (runtime.messageFactory === undefined) return undefined
-    const names = visibleToolNames(ctx.get('tools'), agent)
+    const names = await visibleToolNames(ctx.get('tools'), agent, roomDeps.modelSelection())
     if (names.length === 0) return undefined
     const lines = capabilityLines(describeCapabilities(names, deps.userName?.() ?? ''))
     const text = ['你能做的事（用工具真的去做）：', ...lines].join('\n')
@@ -1934,7 +1934,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      */
     if (!inRoom) return decided
     try {
-      const injected = capabilityMessage(agent)
+      const injected = await capabilityMessage(agent)
       if (injected === undefined) return decided
       const list = Array.isArray((decided as { messages?: unknown[] }).messages)
         ? [...((decided as { messages: unknown[] }).messages)]

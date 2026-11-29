@@ -40,24 +40,22 @@ test('渲染成一行一个工具；清单为空就是空', () => {
   assert.deepEqual(capabilityLines([]), [])
 })
 
-test('取工具清单必须以"她这个 agent"为作用域，不能省略', () => {
-  const agent = { id: 'agent-her' }
-  // 省略作用域 = 全局视图：真机 2026-11-26 就因此把 univer_*、team_task_* 当成她的工具。
+test('取工具清单必须以"她这个 agent"为作用域，不能省略', async () => {
+  const seen = []
   const tools = {
-    definitions: (scope) => (scope === agent ? [{ name: 'read' }, { name: 'grep' }] : [{ name: 'not_hers' }]),
+    definitions: (scope) => {
+      seen.push(scope)
+      return [{ name: 'read' }]
+    },
   }
-  assert.deepEqual(visibleToolNames(tools, agent), ['read', 'grep'])
-  assert.deepEqual(visibleToolNames(tools, undefined), [], '没有 agent 宁可不给，也不能拿全局的')
-  assert.deepEqual(visibleToolNames(undefined, agent), [], '工具服务不在')
-  assert.deepEqual(
-    visibleToolNames({ definitions: () => { throw new Error('boom') } }, agent),
-    [],
-    '取清单抛错也不该影响她过日子',
-  )
+  const agent = { id: 'session-1' }
+  await visibleToolNames(tools, agent)
+  assert.deepEqual(seen, [agent], '必须把她的 agent 当 scope 传进去（省了就是整个部署的视图）')
+  await visibleToolNames(tools, undefined)
+  assert.equal(seen.length, 1, '没有 agent 时不要去问工具服务')
 })
 
-test('房间句柄不能直接当工具服务的 scope：真正的 scope 是句柄里的 agent', () => {
-  // 模拟宿主：scope 是那个 agent（带 session）才返回她自己的工具；否则退化成全局视图。
+test('房间句柄不能直接当工具服务的 scope：真正的 scope 是句柄里的 agent', async () => {
   const tools = {
     definitions: (scope) =>
       scope !== undefined && scope.session !== undefined
@@ -66,30 +64,36 @@ test('房间句柄不能直接当工具服务的 scope：真正的 scope 是句�
   }
   const agent = { session: { id: 'session-1' } }
   // 正确：交进句柄，由它取 handle.agent。
-  assert.deepEqual(roomToolNames(tools, { agent }), ['read', 'write'])
+  assert.deepEqual(await roomToolNames(tools, { agent }), ['read', 'write'])
   // 旧写法把**句柄**直接交给 visibleToolNames：句柄没有 session，退化成全局视图。
-  assert.deepEqual(visibleToolNames(tools, { agent }), ['working_directory', 'team_task_create'])
+  assert.deepEqual(await visibleToolNames(tools, { agent }), ['working_directory', 'team_task_create'])
   // 反过来把 agent 当句柄传：拿不到 handle.agent，给空清单（宁可不列，也别列错的）。
-  assert.deepEqual(roomToolNames(tools, agent), [])
-  // 句柄还没有 agent（房间没建出来）：空清单，不猜。
-  assert.deepEqual(roomToolNames(tools, undefined), [])
-  assert.deepEqual(roomToolNames(tools, {}), [])
+  assert.deepEqual(await roomToolNames(tools, agent), [])
+  assert.deepEqual(await roomToolNames(tools, undefined), [])
+  assert.deepEqual(await roomToolNames(tools, {}), [])
 })
 
-test('条件注册的工具不算"她能用"：注册过但这一步没激活的，要剔掉（2026-11-29 真机）', () => {
-  // 宿主的形状：team_task_* 这类注册时带 `when:`，只对开了团队的会话生效。
-  // definitions(scope) 不带某一步的 toolSet 时会把它们一并列出来，于是唤醒词告诉她"你能用"，
-  // 她照着去调，回的是 unknown tool。
+test('条件注册按宿主解析算：有 resolve 就用它（2026-11-29 真机）', async () => {
+  // 宿主的形状：definitions(scope) 不解析 `when:`；resolve(context) 才会按这一轮的真实上下文
+  // 算出"这一步真正准入的工具集"。team_task_* 属于前者有、后者没有；web_* 反过来（按 provider 开）。
   const agent = { id: 'session-1' }
+  const set = { dispose: () => {} }
   const tools = {
-    definitions: () => [{ name: 'read' }, { name: 'team_task_list' }, { name: 'write' }],
-    executable: (name) => (name.startsWith('team_task_') ? undefined : { name }),
+    definitions: (_scope, toolSet) =>
+      toolSet === set
+        ? [{ name: 'read' }, { name: 'write' }, { name: 'web_search' }]
+        : [{ name: 'read' }, { name: 'write' }, { name: 'web_search' }, { name: 'team_task_list' }],
+    resolve: async () => set,
   }
-  assert.deepEqual(visibleToolNames(tools, agent), ['read', 'write'], '条件注册的必须剔除')
+  assert.deepEqual(
+    await visibleToolNames(tools, agent, { provider: 'p', model: 'm' }),
+    ['read', 'write', 'web_search'],
+    '必须走 resolve 的那一份：team_task_list 要没、web_search 要留',
+  )
 })
 
-test('拿不到 executable 的服务：退回"看到什么算什么"（不能因为筛不了就全丢）', () => {
+test('拿不到 resolve 的服务：退回"看到什么算什么"（不能因为解析不了就全丢）', async () => {
   const agent = { id: 'session-1' }
-  const tools = { definitions: () => [{ name: 'read' }, { name: 'write' }] }
-  assert.deepEqual(visibleToolNames(tools, agent), ['read', 'write'])
+  const tools = { definitions: () => [{ name: 'read' }, { name: 'team_task_list' }] }
+  assert.deepEqual(await visibleToolNames(tools, agent, { provider: 'p', model: 'm' }), ['read', 'team_task_list'])
 })

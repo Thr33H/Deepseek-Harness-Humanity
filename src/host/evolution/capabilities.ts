@@ -97,28 +97,38 @@ export function describeCapabilities(names: readonly string[], who = ''): Capabi
  * @param agent - 她的 agent。
  * @returns 工具定义列表；拿不到时给空数组。
  */
-export function visibleToolDefinitions(tools: unknown, agent: unknown): readonly unknown[] {
+export async function visibleToolDefinitions(
+  tools: unknown,
+  agent: unknown,
+  modelSelection?: unknown,
+): Promise<readonly unknown[]> {
   const service = tools as
     | {
-        definitions?: (scope?: unknown) => readonly unknown[]
-        executable?: (name: string, scope?: unknown) => unknown
+        definitions?: (scope?: unknown, toolSet?: unknown) => readonly unknown[]
+        resolve?: (context: unknown) => Promise<{ dispose?: () => void } | undefined>
       }
     | undefined
   if (service === undefined || typeof service.definitions !== 'function') return []
   if (agent === undefined || agent === null) return []
   try {
-    const definitions = service.definitions(agent)
-    if (typeof service.executable !== 'function') return definitions
-    // 能执行才算数：条件注册的工具在这里被剔掉（见上面的说明）。
-    return definitions.filter((definition) => {
-      const name = (definition as { name?: unknown } | undefined)?.name
-      if (typeof name !== 'string') return false
-      try {
-        return service.executable?.(name, agent) !== undefined
-      } catch {
-        return false
-      }
-    })
+    /**
+     * 有 `resolve` 就用它：它把"条件注册"（`when:`）按这一轮的真实上下文解析一遍 ——
+     * `definitions(scope)` 不解析条件，会把"注册过但这一个会话没开"的工具也列出来
+     * （真机 2026-11-29：清单里冒出 `team_task_*`，她照着调，回 `unknown tool`）。
+     * 反过来，只按"可执行"粗筛又会把 `web_search` 这种"有条件但当前开着"的误伤 ——
+     * 所以只有宿主自己解析出来的那一份才作数。
+     */
+    if (typeof service.resolve !== 'function' || modelSelection === undefined) {
+      return service.definitions(agent)
+    }
+    const controller = new AbortController()
+    let set: { dispose?: () => void } | undefined
+    try {
+      set = await service.resolve({ agent, modelSelection, signal: controller.signal })
+      return service.definitions(agent, set)
+    } finally {
+      set?.dispose?.()
+    }
   } catch {
     return []
   }
@@ -130,8 +140,12 @@ export function visibleToolDefinitions(tools: unknown, agent: unknown): readonly
  * @param agent - 她的 agent（可能拿不到）。
  * @returns 工具名列表。
  */
-export function visibleToolNames(tools: unknown, agent: unknown): string[] {
-  return toolNamesOf(visibleToolDefinitions(tools, agent))
+export async function visibleToolNames(
+  tools: unknown,
+  agent: unknown,
+  modelSelection?: unknown,
+): Promise<string[]> {
+  return toolNamesOf(await visibleToolDefinitions(tools, agent, modelSelection))
 }
 
 /**
@@ -145,8 +159,12 @@ export function visibleToolNames(tools: unknown, agent: unknown): string[] {
  * @param handle - 她的房间句柄（`{ agent, … }`；拿不到时给空数组）。
  * @returns 工具名列表。
  */
-export function roomToolNames(tools: unknown, handle: { agent?: unknown } | undefined): string[] {
-  return visibleToolNames(tools, handle?.agent)
+export async function roomToolNames(
+  tools: unknown,
+  handle: { agent?: unknown } | undefined,
+  modelSelection?: unknown,
+): Promise<string[]> {
+  return visibleToolNames(tools, handle?.agent, modelSelection)
 }
 
 /**
