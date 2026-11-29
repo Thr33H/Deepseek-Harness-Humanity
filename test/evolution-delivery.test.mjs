@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { ensureChannel, sendViaCard } from '../lib/evolution/delivery.js'
+import { ensureChannel, pickReminders, sendViaCard } from '../lib/evolution/delivery.js'
 import { deliverToAgent } from '../lib/evolution/room.js'
 import { DORMANT_RRULE } from '../lib/evolution/room.js'
 
@@ -183,4 +183,36 @@ test('投递：真的开了一轮（回合号 +1）才算成功', async () => {
   const out = await deliverToAgent({ ...deps(fakeSchedule()), agents: fakeAgents(options) }, 'session-room', '该写日记了', 100, 500)
   assert.equal(out.ok, true)
   assert.equal(options.followups.length, 1, '成功了就不该重投')
+})
+
+test('她给你排的事：只挑投在她会话里、有标题、又不是她那三条固定通道的那些', () => {
+  const task = (title, sessionId, scheduledAt = '2026-12-01T01:00:00.000Z', kind = 'at') => ({
+    id: `${title}-${sessionId}`,
+    title,
+    kind,
+    scheduledAt,
+    target: { sessionId },
+  })
+  const tasks = [
+    // 她给你排的：投在她会话里、标题是她起的。
+    task('提醒你吃药', 'session-room'),
+    task('八点叫你起床', 'session-room', '2026-12-02T00:00:00.000Z'),
+    // 她自己那三条固定通道：是机制，不是她给你排的事。
+    task('她自己的时间', 'session-room'),
+    task('她该写日记了', 'session-room'),
+    task('她主动找你说一句', 'session-room'),
+    // 你在自己会话里建的提醒：会话对不上，跟她无关。
+    task('我自己设的闹钟', 'session-me'),
+    // 没标题的空壳。
+    task('', 'session-room'),
+  ]
+
+  assert.deepEqual(pickReminders(tasks, 'session-room'), [
+    { title: '提醒你吃药', at: '2026-12-01T01:00:00.000Z', kind: 'at' },
+    { title: '八点叫你起床', at: '2026-12-02T00:00:00.000Z', kind: 'at' },
+  ])
+  // 判据不是恒真的：换个会话 id，一条都不该挑出来。
+  assert.deepEqual(pickReminders(tasks, 'session-other'), [])
+  // 她还没有会话时也必须是空，而不是把全表端上来。
+  assert.deepEqual(pickReminders(tasks, ''), [])
 })

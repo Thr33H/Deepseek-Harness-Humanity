@@ -13,7 +13,7 @@ import { test } from 'node:test'
 
 import { createMemoryRecord } from '../lib/memory/model.js'
 import { peekReaction } from '../lib/memory/reaction.js'
-import { projectMemoryDocument, recallViewOf, removeMemory, reveal } from '../lib/memory/section-runtime.js'
+import { projectMemoryDocument, recallViewOf, removeMemory, reveal, setMemoryStrength } from '../lib/memory/section-runtime.js'
 import { VIEW_LIMIT } from '../lib/memory/section-doc.js'
 
 /** 造一条记忆，可指定发生时间。 */
@@ -51,6 +51,45 @@ test('投影：统计算全库，条目只带最近 200 条', () => {
   const doc = projectMemoryDocument(records, new Date('2026-11-21T12:00:00.000Z'), true)
   assert.equal(doc.entries.length, VIEW_LIMIT, `只带 ${VIEW_LIMIT} 条`)
   assert.equal(doc.stats.total, VIEW_LIMIT + 25, '但总数如实')
+})
+
+test('实验模式：直接写强度要同时挪动衰减起点，否则下次刷新就掉回去', async () => {
+  const record = recordOf('一件事', '2026-01-01T00:00:00.000Z')
+  /** 只提供这两件事的假库（`setMemoryStrength` 只用到它们）。 */
+  let saved = record
+  const store = {
+    get: (id) => (id === record.id ? saved : undefined),
+    put: async (next) => {
+      saved = next
+    },
+  }
+  const now = new Date('2026-11-21T12:00:00.000Z')
+  const notice = await setMemoryStrength(store, record.id, 0.9, now)
+
+  assert.equal(saved.strength, 0.9, '基准设成目标值')
+  assert.equal(saved.recalledAt, now.toISOString(), '衰减起点挪到"现在"')
+  // 真正的判据：**投影出来的此刻强度**就是 0.9。只改基准不挪起点的话，这里会明显低于 0.9。
+  const doc = projectMemoryDocument([saved], now, true)
+  assert.equal(doc.entries[0].strength, 0.9, '写完之后这一刻读出来就是填的值')
+  assert.match(notice, /90%/)
+  // 找不到那一条时如实说，不假装写成功。
+  assert.match(await setMemoryStrength(store, 'nope', 0.5, now), /已经不在了/)
+})
+
+test('投影：公开与隐私按**全库**数，不受 200 条窗口影响', () => {  // 隐私的判据是 `cost > DISCLOSURE_THRESHOLD`（0.5），与界面上遮不遮用的是同一条门槛。
+  const records = Array.from({ length: VIEW_LIMIT + 40 }, (_, index) =>
+    recordOf(`第 ${index} 件`, new Date(Date.UTC(2026, 0, 1) + index * 3600_000).toISOString(), {
+      cost: index % 4 === 0 ? 0.9 : 0.1,
+    }),
+  )
+  const expectedPrivate = records.filter((record) => record.cost > 0.5).length
+  const doc = projectMemoryDocument(records, new Date('2026-11-21T12:00:00.000Z'), true)
+
+  // 这个用例两种都必须有，否则「等于 entries.length」也能蒙过去，判据就恒真了。
+  assert.ok(expectedPrivate > 0 && expectedPrivate < records.length, '用例要同时覆盖公开与隐私')
+  assert.equal(doc.stats.private, expectedPrivate, '隐私条数算全库')
+  assert.equal(doc.stats.public, records.length - expectedPrivate, '公开 = 总数 - 隐私')
+  assert.ok(doc.entries.length < records.length, '条目确实是截断过的（否则这条判据没有意义）')
 })
 
 test('投影：统计按档位分开数，被想起过的也单独数', () => {
@@ -95,25 +134,33 @@ function storeOf(records = []) {
   }
 }
 
-test('被窥探：看穿之后，那条秘密的代价归零，而且她记下了这件事', async () => {
+test('被窥探：看穿之后代价归零、在那条上留下"你看过"，**不再另写一条记忆**', async () => {
   const secret = createMemoryRecord({ what: '我一直没敢说的那件事', about: 'self', certain: 'witnessed', cost: 0.9 })
   const { store, table } = storeOf([secret])
-  const notice = await reveal(store, secret.id, '小明', new Date('2026-11-21T12:00:00.000Z'))
+  const at = new Date('2026-11-21T12:00:00.000Z')
+  const notice = await reveal(store, secret.id, '小明', at)
 
-  assert.match(notice, /她记得你看了/)
+  assert.match(notice, /看过了/)
 
   // ① 秘密不再是秘密：代价降下来了（但她没忘掉那件事本身）。
   const after = table.get(secret.id)
   assert.equal(after.cost, 0, '被看穿之后就不用再瞒了')
   assert.equal(after.what, '我一直没敢说的那件事', '事情本身一个字都没改')
   assert.ok(after.recalled >= 1, '这次"被看"也算想起了一次')
+  assert.equal(after.openedAt, at.toISOString(), '在这一条上记下"你看过"的时刻')
 
-  // ② 她心里多了一笔，但这一笔**不是秘密** —— 它是关系的账（"你翻我东西了"她有权直接提）。
-  // 如果它也带秘密标记，界面上就会永远有新 🔒 可点，越点越多（2026-11-21 真机的死循环）。
-  const added = [...table.values()].filter((record) => record.id !== secret.id)
-  assert.equal(added.length, 1)
-  assert.match(added[0].what, /小明.*看了/, '用名字，不用"他/对方"')
-  assert.ok(added[0].cost < 0.5, '这条不该再是一个秘密')
+  // ② 关键反面：**没有新记忆**。
+  // 早先是给每次查看都写一条"TA 看了我那件我一直没说的事"，看一眼多一条、
+  // 看两眼两条一样的（用户 2026-11-29 真机截图指出）。查看是这条的属性，不是新发生的事。
+  assert.equal(table.size, 1, `不该新增记忆，实际有 ${table.size} 条`)
+
+  // ③ 再看一次：它已经不是秘密了，直接拒绝 —— 界面也不会再给"我要看"的入口。
+  //    这一步同时钉住"越点越多"的根源：成本归零之后这条就点不动了。
+  const later = new Date('2026-11-22T09:00:00.000Z')
+  const again = await reveal(store, secret.id, '小明', later)
+  assert.match(again, /不用这样看/)
+  assert.equal(table.size, 1, '看第二次也不新增')
+  assert.equal(table.get(secret.id).openedAt, at.toISOString(), '时刻停在第一次，不被覆盖')
 })
 
 test('被窥探：本来就说得出的一条，不该被这样看', async () => {
@@ -165,14 +212,14 @@ test('被窥探：两个端点都在可读的范围里（15 / 75，不贴 0 和 
   assert.equal(peekReaction({ stability: 0, agreeableness: 0.5 }).intensity, 75)
 })
 
-test('被窥探：她记下的那一笔带着性格算出来的反应', async () => {
+test('被窥探：查看本身不改她的情绪，也不再写"她记下了"的那一笔', async () => {
   const secret = createMemoryRecord({ what: '我一直没说的事', about: 'self', certain: 'witnessed', cost: 0.9 })
   const { store, table } = storeOf([secret])
   await reveal(store, secret.id, '小明', new Date(), { stability: 0.1, agreeableness: 0.2 })
 
-  const added = [...table.values()].find((record) => record.id !== secret.id)
-  assert.equal(added.felt.intensity, 69)
-  assert.equal(added.felt.kind, 'anger')
+  // 早先这里会多出一条带"怕/恼"的新记忆（性格不同强度不同）。
+  // 现在查看只是那一条的属性，记录数必须不变 —— `peekReaction` 仍保留给别的路径用。
+  assert.equal(table.size, 1, '查看不该凭空多出一条记忆')
 })
 
 /* ───────────────────────── 删除 ─────────────────────────

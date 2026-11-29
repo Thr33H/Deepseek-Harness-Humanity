@@ -31,6 +31,16 @@ import type { HumanityStore } from '../store-schema.js'
 import { buildEcho, type RecallEchoSource } from './echo.js'
 import { installEmotionInjection } from './inject.js'
 import { appraiseOwnExperience } from './appraise.js'
+import { EMOTION_MAX } from './constants.js'
+import {
+  EMOTION_HISTORY_KEY,
+  SAMPLE_TICK_MS,
+  appendHistory,
+  asHistory,
+  emptyHistory,
+  sampleOf,
+  type EmotionHistoryDoc,
+} from './history.js'
 import { settle, apply, type EmotionPulse } from './state.js'
 import { createEmotionStore, type EmotionStore } from './store.js'
 import { installEmotionSection, type EmotionSection } from './section.js'
@@ -167,12 +177,194 @@ export function installEmotion(
     return state
   }
 
-  /** 结算到 `now` 并**写回内存**（但不落盘：衰减不需要每次写盘）。 */  const section = installEmotionSection(ctx, log, () => {
-    const current = state
-    if (current === undefined || !enabled) return undefined
-    // 工作台读到的是"现在"的值：不结算就展示，会永远停在上次结算的那一刻。
-    return viewOf(settle(current, nowIso(), deps.energy?.()))
-  })
+    /**
+   * 读时间线（存储没就绪时给空：界面画一条平线，不编历史）。
+   * @returns 最近 24 小时的点。
+   */
+  const readHistory = (): EmotionHistoryDoc => {
+    const documents = deps.store()?.documents
+    if (documents === undefined) return emptyHistory()
+    try {
+      return asHistory(documents.read(EMOTION_HISTORY_KEY)?.value)
+    } catch {
+      // 读不到就是"没有历史"，绝不让它拖垮投影。
+      return emptyHistory()
+    }
+  }
+
+  /**
+   * 记一笔（该不该记由 `appendHistory` 判断：变了才记、没变也每 30 分钟补一笔）。
+   *
+   * 落盘失败只记日志：曲线少一段，不影响情绪本身。
+   * @param current - 刚落盘的那份状态。
+   */
+  const recordHistory = async (current: EmotionState): Promise<void> => {
+    const documents = deps.store()?.documents
+    if (documents === undefined) return
+    try {
+      const before = readHistory()
+      const next = appendHistory(before, sampleOf(current, nowIso()), Date.now())
+      // 引用相等 = 这一笔不该记（既没变、也没到补点的间隔）：不写盘。
+      if (next === before) return
+      await documents.write(EMOTION_HISTORY_KEY, next)
+    } catch (error) {
+      warnSafely(log, '情绪时间线记录失败（曲线会缺一段）', error)
+    }
+  }
+
+  /**
+   * 命令执行器（实验模式改一条情绪的强度）。
+   *
+   * 为什么要一格可变引用：装配顺序要求"先挂投影、后定义写入"，而投影层的命令回调
+   * 必须在那之前就交出去。
+   */
+  let applyCommand: ((request: { op: string; value: string }) => Promise<boolean>) | undefined
+
+  const section = installEmotionSection(
+    ctx,
+    log,
+    () => {
+      const current = state
+      if (current === undefined || !enabled) return undefined
+      // 工作台读到的是"现在"的值：不结算就展示，会永远停在上次结算的那一刻。
+      return viewOf(settle(current, nowIso(), deps.energy?.()))
+    },
+    (request) => applyCommand?.(request) ?? Promise.resolve(false),
+    readHistory,
+  )
+
+  /**
+   * 实验模式：直接把一条情绪的强度写成指定值。
+   *
+   * 走**同一条队列**（与评估并发会得到半份真相），并且把她点过的那一条记进 `lastTouched` ——
+   * 那一格是"本轮刚动过，豁免对冲压制"。不记的话，填 70 可能被相反的情绪压成 30，
+   * 用户会以为"填了没生效"。
+   * @param request - 命令槽那一条（`op: 'set'`，`value` 是 JSON）。
+   * @returns 是否执行了。
+   */
+  /**
+   * 把一份改好的状态写回内存并落盘（三个写入口共用这一条路）。
+   *
+   * 为什么共用：光是"排队 → 改 → 落盘"就有三处一样的分支，各写一遍必然有一处漏掉排队
+   * （与评估并发时就会得到半份真相）。
+   * @param mutate - 拿到当前状态，返回新状态；返回 `undefined` 表示这一条不生效。
+   */
+  const writeState = async (mutate: (current: EmotionState) => EmotionState | undefined): Promise<void> => {
+    const run = async (): Promise<void> => {
+      const current = ensureLoaded()
+      if (current === undefined) return
+      const next = mutate(current)
+      if (next === undefined) return
+      state = next
+      try {
+        await store?.save(next)
+      } catch (error) {
+        // 落盘失败不该阻断这一轮：内存里已经是新状态，工作台照常能看。
+        log.warn('情绪状态落盘失败（本次仍在内存里生效）', error)
+      }
+      // 顺手记一笔时间线：这一份是刚改完的真实状态，正是曲线要的点。
+      await recordHistory(next)
+    }
+    queue = queue.then(run, run)
+    await queue
+  }
+
+  /** 0–100 的夹取（三个入口都用同一条刻度）。 */
+  const unitOf = (value: unknown): number | undefined => {
+    const raw = Number(value)
+    return Number.isFinite(raw) ? Math.max(0, Math.min(EMOTION_MAX, Math.round(raw))) : undefined
+  }
+
+  applyCommand = async (request) => {
+    if (!enabled) return false
+    const at = nowIso()
+
+    // ① 改一条情绪的强度。
+    if (request.op === 'set') {
+      let payload: { kind?: unknown; target?: unknown; intensity?: unknown }
+      try {
+        payload = JSON.parse(request.value) as typeof payload
+      } catch {
+        return false
+      }
+      const kind = typeof payload.kind === 'string' ? payload.kind : ''
+      const target = typeof payload.target === 'string' ? payload.target : 'world'
+      const clamped = unitOf(payload.intensity)
+      if (kind === '' || clamped === undefined) return false
+      await writeState((current) => {
+        const charges = [...current.charges]
+        const index = charges.findIndex((entry) => entry.kind === kind && entry.target === target)
+        const existing = index >= 0 ? charges[index] : undefined
+        if (existing !== undefined) {
+          charges[index] = { ...existing, intensity: clamped, lastAt: at }
+        } else {
+          charges.push({
+            kind: kind as (typeof current.charges)[number]['kind'],
+            target: target as (typeof current.charges)[number]['target'],
+            intensity: clamped,
+            cause: '',
+            since: at,
+            lastAt: at,
+            recentGains: 0,
+            recentGainsAt: '',
+          })
+        }
+        return {
+          ...current,
+          charges,
+          // 记进"本轮刚动过"：那一格是"豁免对冲压制"，不记的话填 70 可能被压成 30。
+          lastTouched: [...new Set([...current.lastTouched, kind])],
+          updatedAt: at,
+        }
+      })
+      return true
+    }
+
+    // ② 改关系温度。
+    if (request.op === 'warmth') {
+      const clamped = unitOf(request.value)
+      if (clamped === undefined) return false
+      await writeState((current) => ({ ...current, warmth: clamped, updatedAt: at }))
+      return true
+    }
+
+    // ③ 改某一处被磨出来的敏感（水平是 0–1，不是 0–100）。
+    if (request.op === 'sensitivity') {
+      let payload: { kind?: unknown; target?: unknown; level?: unknown }
+      try {
+        payload = JSON.parse(request.value) as typeof payload
+      } catch {
+        return false
+      }
+      const kind = typeof payload.kind === 'string' ? payload.kind : ''
+      const target = typeof payload.target === 'string' ? payload.target : 'world'
+      const level = Number(payload.level)
+      if (kind === '' || !Number.isFinite(level)) return false
+      const clamped = Math.max(0, Math.min(1, level))
+      await writeState((current) => {
+        const sensitivities = [...current.sensitivities]
+        const index = sensitivities.findIndex((entry) => entry.kind === kind && entry.target === target)
+        const existing = index >= 0 ? sensitivities[index] : undefined
+        if (existing !== undefined) {
+          sensitivities[index] = { ...existing, level: clamped, lastAt: at }
+        } else {
+          sensitivities.push({
+            kind: kind as (typeof current.sensitivities)[number]['kind'],
+            target: target as (typeof current.sensitivities)[number]['target'],
+            level: clamped,
+            lastCause: '',
+            lastDelta: 0,
+            lastLevelBefore: 0,
+            lastAt: at,
+          })
+        }
+        return { ...current, sensitivities, updatedAt: at }
+      })
+      return true
+    }
+
+    return false
+  }
 
   /**
    * 施加一次脉冲的**唯一实现**（排队 → 结算 → 叠加 → 落盘 → 投影）。
@@ -287,6 +479,24 @@ export function installEmotion(
     energy: () => deps.energy?.(),
   })
   ctx.effect(() => disposeInjection, 'humanity: 情绪注入')
+
+  /**
+   * 保底采样：每 30 分钟记一笔。
+   *
+   * 光靠"状态变了才记"是不够的 —— 她安静一个下午，情绪不会变，于是这段空白在时间轴上
+   * 就没有任何点，曲线会把"一直很平静"画成"这段时间没数据"。
+   *
+   * 30 分钟一次、每次只写几百字节，对存储没有压力；`recordHistory` 自己会判断
+   * "既没变、又没到间隔"时不写盘，所以这个定时器不会造成无意义的写。
+   */
+  const sampleTimer = setInterval(() => {
+    const current = ensureLoaded()
+    if (current === undefined) return
+    void recordHistory(current)
+  }, SAMPLE_TICK_MS)
+  // 定时器不该让进程无法退出（它只是补点，丢了也不影响正确性）。
+  ;(sampleTimer as unknown as { unref?: () => void }).unref?.()
+  ctx.effect(() => () => clearInterval(sampleTimer), 'humanity: 情绪时间线采样')
 
   return api
 }

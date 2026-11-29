@@ -205,6 +205,13 @@ export function evolutionDeps(
       }
     },
     timeZone: () => clock?.report().effective,
+    // 工作台要看的时区真相（生效值 / 来源 / 学到时刻）：只加这一条只读输出，不改任何换算。
+    timeBase: () => {
+      const report = clock?.report()
+      return report === undefined
+        ? undefined
+        : { effective: report.effective, source: report.source, learnedAt: report.learnedAt }
+    },
     homeDir: () => homeDir?.(),
     room: () => settings.read().modules.evolution.room,
     ...(presetsReady === undefined ? {} : { presetsReady }),

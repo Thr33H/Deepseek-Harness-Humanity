@@ -19,6 +19,7 @@ import {
   emptyMemoryDocument,
   type MemoryDocument,
   type MemoryEntryView,
+  type MemoryRequestView,
   type MemoryStatsView,
   type RecallView,
 } from './section-doc.js'
@@ -59,7 +60,7 @@ export interface MemorySectionDeps {
    */
   dormant?(): boolean
   /** 读客户端写进来的命令（由 `section.ts` 从命名空间现取）。 */
-  pendingRequest?(): { op: string; id: string } | undefined
+  pendingRequest?(): MemoryRequestView | undefined
   log: Log
 }
 
@@ -85,16 +86,17 @@ export interface MemorySectionRuntime {
 /**
  * 处理一条 `reveal`（越过门槛查看一条秘密）。
  *
- * **两件事同时发生，缺一不可**：
- * 1. 那条记忆的代价降下来 —— 秘密只在她还保得住的时候才是秘密，被看穿了就不再是；
- * 2. 她记下这件事 —— 而且这条新记忆自己也带着不小的代价（她未必愿意提"你看了我的东西"）。
+ * **只做一件事**：把那条记忆的代价降下来，并在它自己身上记一个"被看过"的时刻。
  *
- * 这就是"被窥探"的完整闭环：不是把内容给她看一遍就完，而是**关系的账上多了一笔**。
+ * 为什么不写一条新记忆"TA 看了我那件我一直没说的事"：查看是这条秘密的**属性**，
+ * 不是一件新发生的事。早先那样写，看一眼多一条、看两眼就是两条一模一样的
+ * （用户 2026-11-29 真机截图指出）。而且它是死循环的雏形：新记忆若也带代价，
+ * 就又能被点开、又生一条。
  * @param store - 记忆读写。
  * @param id - 被查看的那条。
  * @param userName - 对方叫什么（空串时退回"有人"）。
  * @param now - 现在。
- * @param character - 她的性格（决定这一笔有多重、是怕还是恼）；读不到时退回基准值。
+ * @param character - 保留参数：签名与调用方对齐用，本实现对它没有依赖。
  * @returns 给界面的一句话。
  */
 export async function reveal(
@@ -108,31 +110,21 @@ export async function reveal(
   if (record === undefined) return '那条记忆已经不在了。'
   if (record.cost <= DISCLOSURE_THRESHOLD) return '这条本来就说得出，不用这样看。'
 
-  // ① 秘密被看穿：代价归零。她不会马上忘掉这件事，只是不再需要瞒。
-  await store.put({ ...record, cost: 0, costWhy: '', recalled: record.recalled + 1, recalledAt: now.toISOString() })
+  // 秘密被看穿：代价归零，她不会马上忘掉这件事，只是不再需要瞒。
+  // 同时在**这一条**上留下"你看过"的痕迹（时间戳，后看的覆盖先看的）。
+  await store.put({
+    ...record,
+    cost: 0,
+    costWhy: '',
+    openedAt: now.toISOString(),
+    recalled: record.recalled + 1,
+    recalledAt: now.toISOString(),
+  })
 
-  // ② 她记得你看了。
-  //
-  // 这条**不带秘密标记**：它是"关系的账"，不是她藏着的事 —— 恰恰相反，这种事她是有资格
-  // 直接提的（"你翻我东西了"）。带上代价会变成"又冒出一个新秘密、又能点开"，那是个死循环
-  // （2026-11-21 真机：点一次多一条，越点越多）。
-  //
-  // 有多重由**性格**定：同一件事，稳的人过一晚就好，敏感的人会记很久 —— 写死一个数的话，
-  // 不管她什么性子反应都一样（2026-11-21 的第一版就是"怕 45"）。
-  const who = userName.trim() === '' ? '有人' : userName.trim()
-  await store.put(
-    createMemoryRecord({
-      what: `${who}看了我那件我一直没说的事`,
-      about: 'user',
-      certain: 'witnessed',
-      felt: peekReaction(character),
-      cost: PEEK_ACK_COST,
-    }),
-  )
-  // 界面要能看清**解锁的是哪一条**：只回一句"看过了"，列表里那条又被新生成的一笔挤下去，
+  // 界面要能看清**解锁的是哪一条**：只回一句"看过了"，列表里那条又被别的东西挤下去，
   // 用户根本不知道刚才打开的是哪个（2026-11-21 真机）。
   const head = record.what.length > 24 ? `${record.what.slice(0, 24)}…` : record.what
-  return `看过了：${head}　（她记得你看了）`
+  return `看过了：${head}`
 }
 
 /**
@@ -159,6 +151,35 @@ export async function removeMemory(store: MemoryStore, id: string): Promise<stri
   return `删掉了：${head}`
 }
 
+/**
+ * 实验模式：把一条记忆的强度**直接**写成指定值（0–1）。
+ *
+ * 关键：记忆的强度不是"存着的当前值"，而是 `基准 × 时间衰减`（见 `decay.ts` 的 `strengthAt`）。
+ * 所以这里必须同时改两样东西：
+ * 1. 基准 `strength` = 目标值；
+ * 2. 衰减起点 `recalledAt` = 现在。
+ *
+ * 少了第 2 步，填完的当下是对的、下一次刷新就按旧起点掉回去了 —— 用户会以为"填了没生效"。
+ * @param store - 记忆库。
+ * @param id - 那条记忆。
+ * @param target - 目标强度（0–1）。
+ * @param now - 现在（当作新的衰减起点）。
+ * @returns 给工作台的一句话。
+ */
+export async function setMemoryStrength(
+  store: MemoryStore,
+  id: string,
+  target: number,
+  now: Date,
+): Promise<string> {
+  const record = store.get(id)
+  if (record === undefined) return '那条记忆已经不在了。'
+  if (!Number.isFinite(target)) return '强度要填 0–100 之间的数。'
+  const clamped = Math.max(0, Math.min(1, target))
+  await store.put({ ...record, strength: clamped, recalledAt: now.toISOString() })
+  return `强度已直接写成 ${Math.round(clamped * 100)}%。`
+}
+
 /** 把一条记录压成界面要显示的样子。 */
 function viewOf(record: MemoryRecord, now: Date, feltLabelOf?: (kind: string) => string): MemoryEntryView {
   return {
@@ -173,6 +194,8 @@ function viewOf(record: MemoryRecord, now: Date, feltLabelOf?: (kind: string) =>
     // 强度**在读的时候算**：主键那份是"上次被想起时"的值，直接显示会显得她一直没忘。
     strength: Math.round(strengthAt(record, now) * 1000) / 1000,
     recalled: record.recalled,
+    /** 被越过门槛查看过的时刻（空串 = 没看过）。界面在那一行上标一个「你看过」。 */
+    openedAt: record.openedAt,
     cost: record.cost,
     costWhy: record.costWhy,
     tier: record.tier,
@@ -181,15 +204,18 @@ function viewOf(record: MemoryRecord, now: Date, feltLabelOf?: (kind: string) =>
   }
 }
 
-/** 统计（各档条数、被想起过的条数）。 */
+/** 统计（各档条数、被想起过的条数、公开与隐私各多少）。 */
 function statsOf(records: readonly MemoryRecord[]): MemoryStatsView {
-  const stats: MemoryStatsView = { total: records.length, episode: 0, period: 0, chapter: 0, recalled: 0 }
+  const stats: MemoryStatsView = { total: records.length, episode: 0, period: 0, chapter: 0, recalled: 0, private: 0, public: 0 }
   for (const record of records) {
     if (record.tier === 'period') stats.period += 1
     else if (record.tier === 'chapter') stats.chapter += 1
     else stats.episode += 1
     if (record.recalled > 0) stats.recalled += 1
+    // 与界面遮不遮用的是同一条门槛（`DISCLOSURE_THRESHOLD`）：两边各写一个 0.5 迟早分叉。
+    if (record.cost > DISCLOSURE_THRESHOLD) stats.private += 1
   }
+  stats.public = stats.total - stats.private
   return stats
 }
 
@@ -250,7 +276,7 @@ export function projectMemoryDocument(
   now: Date,
   storeReady: boolean,
   extra: {
-    request?: { op: string; id: string }
+    request?: MemoryRequestView
     notice?: string
     lastRecall?: RecallView
     /** 情绪种类 → 人话（由宿主从情绪模块借来；缺席时直接显示种类）。 */
@@ -267,7 +293,7 @@ export function projectMemoryDocument(
     projectedAt: now.toISOString(),
     storeReady,
     dormant: extra.dormant === true,
-    request: extra.request ?? { op: '', id: '' },
+    request: extra.request ?? { op: '', id: '', value: '' },
     notice: extra.notice ?? '',
     lastRecall: extra.lastRecall ?? { at: '', cue: '', items: [] },
   }
@@ -355,6 +381,13 @@ export function createMemorySectionRuntime(deps: MemorySectionDeps): MemorySecti
           )
         } else if (pending.op === 'delete') {
           notice = await removeMemory(store, pending.id)
+        } else if (pending.op === 'strength') {
+          notice = await setMemoryStrength(
+            store,
+            pending.id,
+            Number(pending.value) / 100,
+            deps.now?.() ?? new Date(),
+          )
         } else {
           notice = `不认识的工作台操作：${pending.op}`
         }

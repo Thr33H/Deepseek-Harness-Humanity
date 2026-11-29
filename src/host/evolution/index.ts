@@ -40,7 +40,7 @@ import {
   type DiaryEntry,
 } from './diary.js'
 import { capabilityLines, describeCapabilities, visibleToolNames, roomToolNames } from './capabilities.js'
-import { channelAlive, ensureChannel, noteActivity, sendViaCard, sessionIdle } from './delivery.js'
+import { channelAlive, ensureChannel, noteActivity, pickReminders, sendViaCard, sessionIdle, CHANNEL_TITLES } from './delivery.js'
 import { settleWakeState, sleepGapSeconds } from './lifecycle.js'
 import { installEvolutionSection, type GrowView } from './section.js'
 import type { Log } from '../log.js'
@@ -70,6 +70,7 @@ import {
   readThreads,
   resumeAgent,
   roomDirOf,
+  taskFields,
   THREADS_FILE,
   wantedRoomDirOf,
   writeOwnFile,
@@ -117,6 +118,8 @@ export interface EvolutionDeps {
   wake(): WakeRhythm
   /** 生效时区（`undefined` = 跟随进程时区）。 */
   timeZone(): string | undefined
+  /** 时间基准的真相（生效值 / 来源 / 学到的时刻）；不传时工作台显示"还不知道"。 */
+  timeBase?(): { effective: string; source: string; learnedAt: string } | undefined
   /** 人格是否已封存（她"开机"了没有）。 */
   started(): boolean
   /** 对方叫什么（人格里"对TA的称呼"；空串时提示词写"他"）。 */
@@ -688,6 +691,43 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       ? { ok: false, reason: '这一版没有接上「删候选」的能力。' }
       : deps.dropCandidate(text)),
     readWork: (name) => readWork(roomDeps, name),
+    /**
+     * 实验模式：直接把精力写成指定值。
+     *
+     * 走 `updateState`（唯一的写状态出口）：它在队列内部现读当前状态，
+     * 所以不会拿一份旧快照把别的字段（今天醒过几次、下次闹钟）整份盖回去。
+     */
+    writeEnergy: async (value: number) => {
+      const documents = deps.documents()
+      await updateState(documents, (current) => ({
+        ...current,
+        energy: value,
+        energyAt: new Date().toISOString(),
+      }))
+    },
+    /**
+     * 她给你排的提醒：读系统的定时任务表，筛出**投在她那个会话里**的任务，
+     * 再去掉她自己那三条固定通道（醒来 / 写日记 / 主动找你）。
+     *
+     * 为什么按会话筛而不是按标题筛：系统里没有"谁建的"这个字段。
+     * 但任务有"投到哪个会话"，而她建的东西一定投给她自己 —— 这是唯一可靠的判据。
+     */
+    reminders: async () => {
+      const service = schedule()
+      if (service === undefined) return []
+      const documents = deps.documents()
+      const sessionId = documents === undefined ? '' : (readState(documents)?.roomSessionId ?? '')
+      if (sessionId === '') return []
+      let tasks: readonly unknown[]
+      try {
+        tasks = await service.catalog()
+      } catch {
+        return []
+      }
+      return pickReminders(tasks, sessionId)
+    },
+    // 时间基准的真相：设置页要显示"现在按哪个时区算日子、它是怎么来的"。
+    ...(deps.timeBase === undefined ? {} : { timeBase: () => deps.timeBase?.() }),
     /**
      * 「她的房间」：填的是什么、**现在真的住在哪**、配置解出来的目标在哪。
      *

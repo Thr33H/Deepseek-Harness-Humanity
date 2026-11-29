@@ -86,6 +86,32 @@ function saveTransfer(transfer: { name: string; mime: string; base64: string }):
    * @returns 命令是否写出去。
    */
   /**
+   * 实验模式：直接把精力写成指定值。
+   *
+   * 精力**不在情绪文档里**：它存在她自己的状态文档（`humanity-evolution-state`），
+   * 情绪那边只是读过来显示。所以这条命令走自主的命令槽，不走情绪那条。
+   * @param value - 0–100 的整数。
+   * @returns 命令是否写出去。
+   */
+  async setEnergy(value: number): Promise<boolean> {
+    const channel = this.channel
+    if (channel === undefined) return false
+    try {
+      await this.load({ quiet: true })
+      const outcome = await channel.replace(
+        EVOLUTION_NAMESPACE,
+        { ...this.state.doc, request: { op: 'energy', value: String(Math.round(value)) }, notice: '' },
+        this.revision,
+      )
+      if (outcome.ok) this.revision = (outcome.value as { value?: { revision?: number } } | undefined)?.value?.revision ?? this.revision
+      await this.load({ quiet: true })
+      return outcome.ok === true
+    } catch {
+      return false
+    }
+  }
+
+  /**
    * 改「一天最多醒几次」。
    *
    * 写的是套件配置（`humanity` 命名空间的 `modules.evolution`）；宿主若拒绝，会以通知形式说明原因。

@@ -22,6 +22,7 @@ import {
   removeItem,
   renameItem,
   sealPersona,
+  setCharacterNumber,
   setCharacterReason,
   setIdentityKey,
   setIdentityValue,
@@ -196,6 +197,11 @@ export class PersonaWorkbenchController extends PersonaStateBase {
   setSectionText(title: string, text: string): void { this.edit((draft) => setSectionText(draft, title, text)) }
   setCharacterReason(key: CharacterAxisKey, value: string): void {
     this.edit((draft) => setCharacterReason(draft, key, value))
+  }
+
+  /** 实验模式：改一根性格轴的上下限或当前值。 */
+  setCharacterNumber(key: CharacterAxisKey, field: 'min' | 'max' | 'value', value: number): void {
+    this.edit((draft) => setCharacterNumber(draft, key, field, value))
   }
 
   // ⚠️ 0.1.14：`setUserDefined` / `addUserDefined` / `removeUserDefined` 三个入口随「用户定义」区块

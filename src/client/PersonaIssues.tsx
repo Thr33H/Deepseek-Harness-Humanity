@@ -6,12 +6,14 @@
  * @module deepseek-harness-humanity/client/PersonaIssues
  */
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { CSSProperties } from 'react'
 
-import { issueList, issuePath, statusText } from './editor-styles.js'
+import { actions, footer, issueList, issuePath, issueRejected, issueWarning, statusText } from './editor-styles.js'
 import { hint } from './styles.js'
 import { NS, zh } from './locales.js'
 import type { PersonaIssueView, PersonaWorkbenchState } from './persona-document.js'
+import type { PersonaWorkbenchController } from './persona-controller.js'
 
 /** `t` 的类型：与工作台同一个字典座位。 */
 export type Translate = PropsLocale<typeof NS>['t']
@@ -76,6 +78,83 @@ export function IssueGroup({
  * @param props - 字典座位与当前状态。
  * @returns 提示元素；状态为就绪时返回 null。
  */
+export function IssueNotices({
+  t,
+  issues,
+  error,
+}: {
+  t: Translate
+  issues: readonly PersonaIssueView[]
+  error: string | undefined
+}) {
+  const rejected = issues.filter((issue) => issue.severity === 'rejected')
+  const warnings = issues.filter((issue) => issue.severity === 'warning')
+  return (
+    <>
+      <IssueGroup
+        t={t}
+        label={t('persona.blocked', { count: String(rejected.length) })}
+        issues={rejected}
+        tone={issueRejected}
+        alert
+      />
+      <IssueGroup
+        t={t}
+        label={t('persona.warnings', { count: String(warnings.length) })}
+        issues={warnings}
+        tone={issueWarning}
+      />
+      {error !== undefined ? (
+        <p style={{ ...statusText, marginTop: 12 }} role="alert">
+          {t('persona.rejected', { message: error })}
+        </p>
+      ) : null}
+    </>
+  )
+}
+
+/**
+ * 底部状态与「重新加载」。
+ *
+ * 保存按钮**不在这里**：每张卡片自带一个（改完就地保存）。底栏只留状态与重新加载，
+ * 避免同一件事出现多个入口。
+ * @param props - 字典、控制器、忙碌与只读状态、脏标记、最近保存时间。
+ * @returns 底栏元素。
+ */
+export function EditorFooter({
+  t,
+  controller,
+  busy,
+  writable,
+  dirty,
+  savedAt,
+}: {
+  t: Translate
+  controller: PersonaWorkbenchController
+  busy: boolean
+  writable: boolean
+  dirty: boolean
+  savedAt: string
+}) {
+  const status = !writable
+    ? t('persona.readonly')
+    : dirty
+      ? t('persona.dirty')
+      : savedAt === ''
+        ? ''
+        : t('persona.saved')
+  return (
+    <div style={footer}>
+      <p style={statusText}>{status}</p>
+      <div style={actions}>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => void controller.load()}>
+          {t('persona.reload')}
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 export function StatusNotice({ t, state }: { t: Translate; state: PersonaWorkbenchState }) {
   if (state.status === 'loading' || state.status === 'idle') return <p style={hint}>{t('persona.loading')}</p>
   if (state.status === 'unavailable') return <p style={hint}>{t('persona.unavailable')}</p>

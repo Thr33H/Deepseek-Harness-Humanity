@@ -11,7 +11,7 @@
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 
 import { InfoHint } from './InfoHint.js'
-import { headingWithHint, toggleCard, toggleState, toggleText } from './styles.js'
+import { headingWithHint, toggleRow, toggleState, toggleText } from './styles.js'
 import type { Translate } from './PersonaIssues.js'
 
 /** 开关卡片的属性。 */
@@ -43,7 +43,7 @@ export function IndependentJudgmentRow({ t, checked, disabled, saving, sealed, o
     : `${t('persona.independentJudgmentHint')} ${t('persona.independentJudgmentPendingSeal')}`
 
   return (
-    <div style={toggleCard}>
+    <div style={toggleRow}>
       <div style={toggleText}>
         <span style={headingWithHint}>
           {t('persona.independentJudgment')}

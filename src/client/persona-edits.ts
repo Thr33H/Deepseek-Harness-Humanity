@@ -28,6 +28,27 @@ export function setCharacterReason(draft: PersonaDocument, key: CharacterAxisKey
   if (axis !== undefined) axis.reason = value
 }
 
+/**
+ * 改一根性格轴的数值（**实验模式专用**）。
+ *
+ * 标准模式下这三格都不可改：范围是"天生"（初始化时推导一次就定住）、位置由经历推动。
+ * 实验模式是"直接调参"的那一档，所以放开 —— 但越界仍由宿主校验拒绝，
+ * 界面这里只负责把改动写进草稿。
+ * @param draft - 人格文档草稿。
+ * @param key - 哪一根轴。
+ * @param field - 改哪一格。
+ * @param value - 新数值（0–1）。
+ */
+export function setCharacterNumber(
+  draft: PersonaDocument,
+  key: CharacterAxisKey,
+  field: 'min' | 'max' | 'value',
+  value: number,
+): void {
+  const axis = draft.character?.axes?.find((item) => item.key === key)
+  if (axis !== undefined) axis[field] = value
+}
+
 /** 改一个底色字段的值。 */
 export function setIdentityValue(draft: PersonaDocument, index: number, value: string): void {
   const field = draft.identityCard.fields[index]

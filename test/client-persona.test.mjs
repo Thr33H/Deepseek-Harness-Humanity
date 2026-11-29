@@ -504,16 +504,18 @@ test('两张卡各有自己的保存按钮（用户 2026-09-26；底栏不再重
   const controller = new client.PersonaWorkbenchController()
   controller.attach(createFakeChannel(seededPersona()).channel)
   await settle(controller)
-  const seat = createElement(
-    client.createWorkbenchSeat(
-      controller,
-      new client.EmotionWorkbenchController(),
-      new client.MemoryWorkbenchController(),
-      new client.EvolutionWorkbenchController(),
+  // 0.10 把人格拆成两页（底色/性格在灵魂页、信息在身份卡页）：合成一次渲染，
+  // "每张卡自带一个保存按钮"这条判据继续有效。
+  const t = (key) => String(key)
+  const policy = client.policyOf('lab')
+  const html = render(
+    createElement(
+      'div',
+      null,
+      createElement(client.SoulPage, { t, controller, policy }),
+      createElement(client.IdentityCardPage, { t, controller, policy }),
     ),
-    { t: (key) => String(key) },
   )
-  const html = render(seat)
   const saveCount = html.split('>persona.save<').length - 1
   assert.ok(saveCount >= 2, `底色与信息各要一个保存按钮（实际 ${saveCount} 个）`)
   assert.ok(html.indexOf('persona.identityCard') < html.indexOf('>persona.save<'), '第一个保存按钮出现在底色内')
@@ -531,17 +533,11 @@ test('封存按钮只在未封存时出现（页面标记层面钉住入口）',
   controller.attach(channel.channel)
   await settle(controller)
   const seat = (c) =>
-    createElement(
-      client.createWorkbenchSeat(
-        c,
-        new client.EmotionWorkbenchController(),
-        new client.MemoryWorkbenchController(),
-      new client.EvolutionWorkbenchController(),
-      ),
-      {
-        t: (key) => String(key),
-      },
-    )
+    createElement(client.SoulPage, {
+      t: (key) => String(key),
+      controller: c,
+      policy: client.policyOf('lab'),
+    })
   const unsealed = render(seat(controller))
   assert.match(unsealed, /persona\.sealAction/, '未封存 ⇒ 有「封存」按钮')
   assert.match(unsealed, /persona\.unsealed/, '标签写的是"未封存"（不是"未初始化"）')

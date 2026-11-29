@@ -22,7 +22,7 @@ export const groupTitle: CSSProperties = {
  *
  * | 轨 | 值 | 作用 |
  * |---|---|---|
- * | ① 名称 | `minmax(96px, 160px)` | 固定窄宽；与卡片骨架（`card-styles.cardLayout`）同一组尺寸 |
+ * | ① 名称 | `minmax(96px, 160px)` | 固定窄宽，两页共用同一组尺寸 |
  * | ② 内容 | `minmax(240px, 1fr)` | **弹性吃满剩余**，同时给出**可用下限 240px** |
  * | ③ 动作 | `max-content` | 按按钮实际宽度收缩（两种语言都自适应） |
  *
@@ -226,13 +226,42 @@ export const divider: CSSProperties = {
 }
 
 /**
- * 信息的**注入预算警告**（超出预算、有条目进不了提示词）。
+ * **只读模式下的值**：普通文本，不是禁用的输入框。
  *
- * 用警示色而不是错误色：这不是故障 —— 卡片写多了而已，合并重复条目就能装回去。
- * 与记忆页的降级条同一个口径：**如实说、但不吓人**。
+ * 为什么不做成 `disabled` 的控件：禁用的输入框仍然长得像"可以改，只是现在不让"，
+ * 而沉浸模式的语义是"这里没有编辑这件事"。控件整个不渲染，用户才不会去找入口。
+ * `pre-wrap` + `anywhere` 让长内容和换行照原样保留（人格底色本来就允许换行）。
  */
-export const budgetWarning: CSSProperties = {
-  margin: '0 0 10px',
-  color: 'var(--dsw-alias-state-warn-label)',
+export const readOnlyValue: CSSProperties = {
+  display: 'block',
+  width: '100%',
+  minHeight: 22,
   fontSize: 13,
+  lineHeight: 1.7,
+  whiteSpace: 'pre-wrap',
+  overflowWrap: 'anywhere',
+  color: 'var(--dsw-alias-label-primary)',
+}
+
+/**
+ * 纵向字段列表（0.10.13）：名称在上、输入框在下，块与块之间一条分割线。
+ *
+ * 与「性格」那一块对齐 —— 那一块一直是"轴名在上、内容在下"。两种排布并列在同一页，
+ * 读起来像两组不相干的东西。
+ */
+export const verticalList: CSSProperties = { display: 'flex', flexDirection: 'column' }
+
+/** 纵向列表里的一块（上方一条分割线）。 */
+export const verticalRow: CSSProperties = {
+  borderTop: '1px solid var(--dsw-alias-border-l2)',
+  padding: '12px 0 4px',
+}
+
+/** 一块的标题行：名称在左、动作在右。 */
+export const verticalHead: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'space-between',
+  gap: 8,
+  marginBottom: 6,
 }

@@ -2,10 +2,10 @@
  * Humanity 套件 · 客户端半边。
  *
  * 职责：把工作台接入 DSH 的 Web 界面——一个侧栏入口，一个中央面板（DEVELOPMENT 4.1/4.5）。
- * 人格数据经 `ctx.remote.settings` 读写宿主（用户裁决 3：复用设置 RPC，不新建 gateway）。
+ * 数据经 `connection.rpc` 走宿主自己的数据面（`/api/humanity/describe|replace|update`）。
  *
  * 下面几行 `import type {} from ...` 不是空操作：它们把 DSH 的槽位、服务与 Remote 面声明拉进
- * 类型程序。`ctx.slots` / `ctx.locale` / `ctx.remote` 以及 `sidebar.panellist`、`main` 两个槽位
+ * 类型程序。`ctx.slots` / `ctx.locale` / `ctx.connection` 以及 `sidebar.panellist`、`main` 两个槽位
  * 契约都由这些包通过 `declare module` 声明；不引入就既没有类型，也发现不了契约变更。
  * `import type` 在打包时会被完全擦除，不会产生任何运行时依赖。
  *
@@ -33,6 +33,7 @@ import { MEMORY_NAMESPACE } from './memory-channel.js'
 import { PERSONA_NAMESPACE, PersonaWorkbenchController } from './persona-controller.js'
 import { MemoryWorkbenchController } from './memory-controller.js'
 import { attachRemoteController } from './remote-attach.js'
+import { SettingsWorkbenchController } from './settings-controller.js'
 import { createWorkbenchSeat } from './WorkbenchSeat.js'
 
 /** Cordis 插件名，浏览器侧诊断用。 */
@@ -42,8 +43,8 @@ export const name = 'humanity-client'
  * 需要的服务。这两个是真正的前置条件：没有 slots 就无处注册，没有 locale 面板文案无法解析。
  * 它们都由 Web 组合固定提供，因此声明成硬依赖不会带来加载风险。
  *
- * `remote` **故意不在这里**：它是可选 seam（G-002）。没有它时工作台照常打开，只是人格页显示
- * "通道未就绪"，而不是让整个入口消失。attach/detach 交给 `remote-attach.ts` 的一次 `ctx.inject`。
+ * `connection` **故意不在这里**：它是可选 seam。没有它时工作台照常打开，只是各页显示
+ * "通道未就绪"，而不是让整个入口消失。attach/detach 交给 `remote-attach.ts` 的 `ctx.inject`。
  */
 export const inject = ['slots', 'locale']
 
@@ -101,18 +102,21 @@ function registerWorkbench(ctx: Context, seat: ReturnType<typeof createWorkbench
 export function apply(ctx: Context): void {
   registerLocale(ctx)
 
-  // 三个状态机都不含 React，只持有"草稿/投影 + 远程通道"。
+  // 五个状态机都不含 React，只持有"草稿/投影 + 远程通道"。
   const controller = new PersonaWorkbenchController()
   const emotion = new EmotionWorkbenchController()
   const memory = new MemoryWorkbenchController()
   const evolution = new EvolutionWorkbenchController()
+  const settings = new SettingsWorkbenchController()
   attachRemoteController(ctx, controller, PERSONA_NAMESPACE, '人格')
   attachRemoteController(ctx, emotion, EMOTION_NAMESPACE, '情绪')
   attachRemoteController(ctx, memory, MEMORY_NAMESPACE, '记忆', { pollMs: 120_000 })
-  attachRemoteController(ctx, evolution, EVOLUTION_NAMESPACE, '自进化', { pollMs: 60_000 })
+  attachRemoteController(ctx, evolution, EVOLUTION_NAMESPACE, '自主', { pollMs: 60_000 })
+  // 设置页也要轮询：模式可能被另一个窗口改掉（沉浸模式必须立刻生效，不能等刷新）。
+  attachRemoteController(ctx, settings, 'humanity', '设置', { pollMs: 60_000 })
 
   registerSidebarEntry(ctx)
-  registerWorkbench(ctx, createWorkbenchSeat(controller, emotion, memory, evolution))
+  registerWorkbench(ctx, createWorkbenchSeat(controller, emotion, memory, evolution, settings))
 }
 
 // 这几个符号导出是**给测试用的**（与第一方客户端插件导出自己的控制器同一做法）：
@@ -122,16 +126,25 @@ export { HUMANITY_NAMESPACE } from './persona-channel.js'
 export { MEMORY_NAMESPACE } from './memory-channel.js'
 export { EMOTION_NAMESPACE, asEmotionDocument } from './emotion-channel.js'
 export { EmotionWorkbenchController } from './emotion-controller.js'
-export { EmotionPage } from './EmotionPage.js'
 export { asMemoryDocument } from './memory-document.js'
 export { MemoryWorkbenchController } from './memory-controller.js'
-export { MemoryPage } from './MemoryPage.js'
 export { HumanityPanelIcon } from './HumanityPanelIcon.js'
 export { PersonaBoundary } from './PersonaBoundary.js'
 
 export { EVOLUTION_NAMESPACE } from './evolution-channel.js'
 export { EvolutionWorkbenchController } from './evolution-controller.js'
-export { EvolutionPage } from './EvolutionPage.js'
-export { OverviewPanel } from './WorkbenchOverview.js'
 export { createWorkbenchSeat } from './WorkbenchSeat.js'
 export { subscribeToProjection } from './remote-attach.js'
+
+// 七个页面与外壳：测试要能独立渲染每一个页面（不经过槽位），所以从入口导出。
+export { Workbench } from './shell/Workbench.js'
+export { PAGES, DEFAULT_PAGE, type PageId } from './ids.js'
+export { policyOf, MODES, type ModePolicy } from './mode.js'
+export { SettingsWorkbenchController } from './settings-controller.js'
+export { OverviewPage } from './pages/Overview.js'
+export { SoulPage, ageOf, birthDateOf } from './pages/Soul.js'
+export { IdentityCardPage } from './pages/IdentityCard.js'
+export { EmotionPage } from './pages/Emotion.js'
+export { MemoryPage } from './pages/Memory.js'
+export { AutonomyPage } from './pages/Autonomy.js'
+export { SettingsPage } from './pages/Settings.js'

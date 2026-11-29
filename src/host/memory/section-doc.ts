@@ -35,6 +35,8 @@ export interface MemoryEntryView {
   strength: number
   /** 被想起过几次。 */
   recalled: number
+  /** 被越过门槛查看过的时刻（空串 = 没看过）。 */
+  openedAt: string
   /** 说出来要付多大代价（0–1）。 */
   cost: number
   /** 为什么贵。 */
@@ -60,14 +62,25 @@ export interface MemoryStatsView {
   chapter: number
   /** 被想起过的条数（`recalled > 0`）。 */
   recalled: number
+  /**
+   * 隐私条数（`cost` 高于门槛，界面上显示为「不想说」的那一类）。
+   *
+   * 为什么由宿主算、而不是让界面去数 `entries`：`entries` 只带最近 `VIEW_LIMIT` 条，
+   * 超过 200 条之后界面数出来的永远偏小，而且**不会报错**（用户看到的只是一个错的数）。
+   */
+  private: number
+  /** 其余条数（= `total - private`）。单独给：让界面不必自己减，减错了看不出来。 */
+  public: number
 }
 
 /** 工作台命令槽（与自进化那套同一写法：客户端只写 `request`，宿主消费后再清空）。 */
 export interface MemoryRequestView {
-  /** 空串 = 没有命令。目前只有 `reveal`（越过门槛查看一条秘密）。 */
+  /** 空串 = 没有命令。`reveal` / `delete` / `strength`（实验模式直接写强度）。 */
   op: string
   /** 目标记忆 id。 */
   id: string
+  /** 载荷（`strength` 用：0–100 的数字串；其余命令为空串）。 */
+  value: string
 }
 
 /** 上一次被她想起来的其中一条。 */
@@ -141,6 +154,7 @@ export const MemoryDocSchema = Schema.object({
       feltIntensity: Schema.number().default(0),
       strength: Schema.number().default(0),
       recalled: Schema.number().default(0),
+      openedAt: Schema.string().default(''),
       cost: Schema.number().default(0),
       costWhy: Schema.string().default(''),
       tier: Schema.string().default('episode'),
@@ -154,6 +168,9 @@ export const MemoryDocSchema = Schema.object({
     period: Schema.number().default(0),
     chapter: Schema.number().default(0),
     recalled: Schema.number().default(0),
+    // 0.10.6：隐私与公开由宿主从**全库**算，不受 `VIEW_LIMIT` 影响。
+    private: Schema.number().default(0),
+    public: Schema.number().default(0),
   }),
   projectedAt: Schema.string().default(''),
   storeReady: Schema.boolean().default(false),
@@ -162,6 +179,7 @@ export const MemoryDocSchema = Schema.object({
   request: Schema.object({
     op: Schema.string().default(''),
     id: Schema.string().default(''),
+    value: Schema.string().default(''),
   }),
   notice: Schema.string().default(''),
   lastRecall: Schema.object({
@@ -181,7 +199,7 @@ export const MemoryDocSchema = Schema.object({
 export function emptyMemoryDocument(): MemoryDocument {
   return {
     ...(MemoryDocSchema({}) as Omit<MemoryDocument, 'request' | 'notice' | 'lastRecall'>),
-    request: { op: '', id: '' },
+    request: { op: '', id: '', value: '' },
     notice: '',
     lastRecall: { at: '', cue: '', items: [] },
   } as MemoryDocument

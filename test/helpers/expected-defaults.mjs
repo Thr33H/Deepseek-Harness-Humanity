@@ -10,10 +10,15 @@
  */
 export const EXPECTED_DEFAULTS = {
   enabled: true,
+  // 2026-11-29：工作台模式。默认 `standard` —— 装上 0.10 的人不该在不知情时
+  // 发现自己的人格编辑入口突然变成只读（沉浸）或多出一堆数值输入框（实验）。
+  workbenchMode: 'standard',
   independentJudgment: true,
   // 2026-11-23：时间基准从 `modules.evolution.schedule` 搬到顶层 ——
   // 它是整套共用的事实（情绪算清晨、记忆算"昨天"），不是某个模块的开关。
   timeZone: { auto: true, fixed: '' },
+  // 2026-11-29：出生日期（空 = 按人格封存那一刻算）。手工校准用，迁移后不会把年龄打回零。
+  birthday: '',
   modules: {
     // 0.1.13（用户 2026-10-09）：「删除的进历史，要有个保留天数，而不是永久保留」⇒ 新增这一项，
     // 默认 30 天（值取自 `persona/constants.ts` 的 HISTORY_RETENTION_DAYS，不漂移）。

@@ -19,6 +19,8 @@ export interface MemoryEntryView {
   /** 情绪种类的人话（宿主给；空串 = 当时没有记录）。 */
   feltLabel: string
   feltIntensity: number
+  /** 被越过门槛查看过的时刻（空串 = 没看过）。 */
+  openedAt: string
   strength: number
   recalled: number
   cost: number
@@ -36,6 +38,10 @@ export interface MemoryStatsView {
   period: number
   chapter: number
   recalled: number
+  /** 隐私条数（宿主从**全库**算，不受 200 条窗口影响）。 */
+  private: number
+  /** 其余条数（宿主算好，界面不自己减）。 */
+  public: number
 }
 
 /** 上一次被她想起来的其中一条。 */
@@ -82,7 +88,7 @@ export interface MemoryWorkbenchState {
 export function emptyMemoryDocument(): MemoryDocument {
   return {
     entries: [],
-    stats: { total: 0, episode: 0, period: 0, chapter: 0, recalled: 0 },
+    stats: { total: 0, episode: 0, period: 0, chapter: 0, recalled: 0, private: 0, public: 0 },
     projectedAt: '',
     storeReady: false,
     dormant: false,
@@ -112,6 +118,7 @@ function entryOf(raw: unknown): MemoryEntryView {
     feltIntensity: num(item.feltIntensity),
     strength: num(item.strength),
     recalled: num(item.recalled),
+    openedAt: str(item.openedAt),
     cost: num(item.cost),
     costWhy: str(item.costWhy),
     tier: str(item.tier, 'episode'),
@@ -156,6 +163,9 @@ export function asMemoryDocument(value: unknown): MemoryDocument {
       period: num(stats.period),
       chapter: num(stats.chapter),
       recalled: num(stats.recalled),
+      // 旧宿主投影没有这两项：退回「全部算公开」，界面仍能显示，只是不说隐私有多少。
+      private: num(stats.private),
+      public: stats.public === undefined ? num(stats.total, entries.length) : num(stats.public),
     },
     projectedAt: str(raw.projectedAt),
     storeReady: raw.storeReady === true,

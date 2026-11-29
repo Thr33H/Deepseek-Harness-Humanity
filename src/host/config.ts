@@ -8,6 +8,22 @@ export const MODULE_IDS = ['persona', 'emotion', 'memory', 'evolution'] as const
 /** 模块标识。 */
 export type ModuleId = (typeof MODULE_IDS)[number]
 
+/**
+ * 工作台模式：同一套界面的三种开放程度。
+ *
+ * 它不是 DSH 自己的 preset（那套「Humanity 沉浸 / 功能」管的是**注入什么**），
+ * 这里管的是**界面上能改什么**，两者互不影响：
+ * - `immersive` 沉浸：只读。除了时区、房间、醒来次数、记忆条数、独立判断与模式本身，别处不可改；
+ * - `standard` 标准：现有的可编辑范围（人格、信息、性格理由、记忆删除、日记翻阅）；
+ * - `lab` 实验：连「算出来的中间值」也能直接写（情绪强度、敏感、温度、精力、记忆强度、性格上下限与当前值）。
+ *
+ * 默认 `standard`：装上升级的人不该在不知情时发现自己的编辑入口变了。
+ */
+export const WORKBENCH_MODES = ['immersive', 'standard', 'lab'] as const
+
+/** 工作台模式。 */
+export type WorkbenchMode = (typeof WORKBENCH_MODES)[number]
+
 /** 记忆的高级开关（P-030 的细项）。 */
 export interface MemorySettings {
   /** 记忆模块总开关。关掉后不再写、不再注入，已有记忆一律保留。 */
@@ -50,6 +66,13 @@ export interface HumanityConfig {
   /** 套件总开关。关闭后不注入、不写数据、不跑后台任务；已有数据一律保留（P-006、P-048）。 */
   enabled: boolean
   /**
+   * 工作台模式（见 {@link WORKBENCH_MODES}）。
+   *
+   * 放在整套配置里而不是浏览器本地：它决定"这份数据能不能被改"，换一台机器打开工作台
+   * 必须看到同一个答案，否则沉浸模式在另一台设备上等于没有。
+   */
+  workbenchMode: WorkbenchMode
+  /**
    * 独立判断底层指令（对方 2026-09-23 定）：注入最前面的一句硬编码立场，
    * 不受底色/信息覆盖。默认开；关掉后 AI 可能更倾向于讨好。
    * 它与 modules.persona.enabled 同级：都是"人格怎么被注入"的开关，而不是某个模块的内容。
@@ -68,6 +91,14 @@ export interface HumanityConfig {
     /** IANA 时区名；只在 `auto` 关掉时生效。空串 = 跟随系统时区。 */
     fixed: string
   }
+  /**
+   * 她的出生日期（`YYYY-MM-DD`；空串 = 按人格封存那一刻算）。
+   *
+   * 为什么需要手动校准：年龄本来完全由 `sealedAt` 推出，但那个时间戳会跟着数据走 ——
+   * 迁移、重装、或者她的人格被重建过，`sealedAt` 就会变成新的一天，年龄跟着回零。
+   * 用户要的是"她到底多大了"，那是一个事实，不该被一次迁移改写。
+   */
+  birthday: string
   modules: {
     /** 人格：固定底色层 + 信息，以及首次唤醒引导。 */
     persona: {
@@ -100,6 +131,12 @@ export interface HumanityConfig {
  */
 export const Config: Schema<HumanityConfig> = Schema.object({
   enabled: Schema.boolean().default(true).description('Humanity 套件总开关'),
+  workbenchMode: Schema.union(WORKBENCH_MODES)
+    .default('standard')
+    .description(
+      '工作台模式：沉浸=只读（除时区/房间/醒来次数/记忆条数/独立判断外不可改）；'
+        + '标准=常规编辑；实验=连算出来的中间值也能直接改。',
+    ),
   independentJudgment: Schema.boolean()
     .default(true)
     .description('独立判断底层指令：以事实、逻辑和可验证证据为准，不迎合、不编造。关闭后 AI 可能更倾向于迎合对方。'),
@@ -109,6 +146,12 @@ export const Config: Schema<HumanityConfig> = Schema.object({
       .description('时区自动跟随浏览器：开=每次对话自动校准（推荐）；关=用下面填的固定时区'),
     fixed: Schema.string().default('').description('固定时区（IANA 名，例如 Asia/Shanghai）；只在自动跟随关掉时生效'),
   }),
+  birthday: Schema.string()
+    .default('')
+    .description(
+      '她的出生日期（YYYY-MM-DD）：空=按人格封存那一刻算；'
+        + '迁移、重装、或者封存时间被重置之后，用这一项把年龄校准回真实的那一天。',
+    ),
   modules: Schema.object({
     persona: Schema.object({
       enabled: Schema.boolean().default(true).description('人格模块：注入与首次唤醒引导'),

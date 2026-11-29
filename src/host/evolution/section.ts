@@ -135,6 +135,16 @@ export interface TellView {
   lastReason: string
 }
 
+/** 她给你排的一件事（不含她自己那三条固定通道）。 */
+export interface ReminderView {
+  /** 她给这件事起的标题。 */
+  title: string
+  /** 计划时刻（ISO 8601；循环类任务为空串）。 */
+  at: string
+  /** 任务类型（`at` / `after` / `rrule`）。 */
+  kind: string
+}
+
 /** 整份投影。 */
 export interface EvolutionDocument {
   status: DayView
@@ -162,8 +172,32 @@ export interface EvolutionDocument {
   transfer: { name: string; mime: string; base64: string }
   /** 命令槽：客户端写"想做什么"，宿主消费。`value` 是这条命令的载荷（哪一天、几个、哪个名字…）。 */
   request: { op: string; value: string }
+  /**
+   * 时间基准的**真相**：现在实际生效的时区、它是怎么来的、什么时候学到的。
+   *
+   * 与配置里那一份的区别：配置是**偏好**（自动跟随 / 固定某个），这里是**结果**。
+   * "自动跟随"时实际生效的时区由浏览器上报推动，配置里根本没有它的位置 ——
+   * 于是界面上曾经只能改偏好、看不到真相（用户点名的那个洞）。
+   */
+  timeBase: { effective: string; source: string; learnedAt: string }
   /** 宿主给的一句话（例如"这一天已经打开了"）。 */
   notice: string
+  /**
+   * 日记的**全量**统计（0.10.6）。
+   *
+   * 为什么要单独给：`diary` 只带最近 `DIARY_VIEW_LIMIT` 篇（30），界面拿它 `.length`
+   * 数出来的是"这 30 篇里有多少"，不是"她一共写了多少天"。超过 30 天之后那个数字永远偏小，
+   * 而且不会报错 —— 用户看到的只是一个错的数。
+   */
+  diaryStats: { total: number; opened: number }
+  /**
+   * 她给你排的提醒（0.10.7）。
+   *
+   * 数据源是**系统的定时任务表**，不是她自己的文件：她用 `schedule_create` 建出来的
+   * "提醒你吃药"就在那里。宿主认定为"她建的"是**投在她那个会话里**的任务；
+   * 她自己那三条固定通道（醒来 / 写日记 / 主动找你）不算 —— 那是机制，不是她给你排的事。
+   */
+  reminders: ReminderView[]
 }
 
 /** 投影的空态（寄存器在命名空间挂上之前用它）。 */
@@ -196,6 +230,9 @@ export function emptyEvolutionDocument(): EvolutionDocument {
     tell: { pending: '', pendingShow: '', lastAt: '', lastText: '', lastShow: '', unread: false, lastReason: '' },
     transfer: { name: '', mime: '', base64: '' },
     request: { op: '', value: '' },
+    timeBase: { effective: '', source: '', learnedAt: '' },
+    diaryStats: { total: 0, opened: 0 },
+    reminders: [],
     notice: '',
   }
 }
@@ -276,6 +313,29 @@ export const EvolutionDocSchema = Schema.object({
     op: Schema.string().default(''),
     value: Schema.string().default(''),
   }),
+  /**
+   * 时间基准的**真相**（0.10.5）：现在实际生效的时区、它是怎么来的、什么时候学到的。
+   *
+   * 为什么放在这里而不是配置里：配置那一份是**偏好**（自动/固定），这一份是**结果** ——
+   * 当"偏好 = 自动跟随"时，实际生效的值由浏览器上报推动，配置里根本没有它的位置。
+   * 放在她"自己的日子"这一份文档里，是因为时区决定了她的一天从几点开始算（醒来、日记）。
+   */
+  timeBase: Schema.object({
+    effective: Schema.string().default(''),
+    source: Schema.string().default(''),
+    learnedAt: Schema.string().default(''),
+  }),
+  diaryStats: Schema.object({
+    total: Schema.number().default(0),
+    opened: Schema.number().default(0),
+  }),
+  reminders: Schema.array(
+    Schema.object({
+      title: Schema.string().default(''),
+      at: Schema.string().default(''),
+      kind: Schema.string().default(''),
+    }),
+  ).default([]),
   notice: Schema.string().default(''),
 })
 
@@ -318,6 +378,25 @@ export interface EvolutionSectionDeps {
    * 在数据面那条路上必然被拒（那个命名空间不在它的注册表里）。真机踩过：面板点了没反应。
    */
   writeSettings(patch: Record<string, unknown>): Promise<void>
+  /**
+   * 时间基准的真相（生效值 / 来源 / 学到的时刻）。
+   *
+   * 不传就给空串：工作台显示"还不知道"，绝不编一个时区名。
+   */
+  timeBase?(): { effective: string; source: string; learnedAt: string } | undefined
+  /**
+   * 她给你排的提醒（读系统定时任务表；筛出投在她那个会话里的，去掉她自己那三条固定通道）。
+   *
+   * 不传就给空数组：界面上那一段显示"她还没给你排过事"，绝不编造。
+   */
+  reminders?(): Promise<ReminderView[]>
+  /**
+   * 实验模式：直接把精力写成指定值（0–100）。
+   *
+   * 精力住在她的状态文档里（不是情绪那份），所以只有自进化这边能写它。
+   * 不传 = 这一版不支持，命令会被拒绝并如实说明。
+   */
+  writeEnergy?(value: number): Promise<void>
 }
 
 /** 工作台入口。 */
@@ -369,11 +448,13 @@ function project(
   works: readonly WorkItem[],
   threads: readonly string[],
   transfer: { name: string; mime: string; base64: string } | undefined,
+  reminders: readonly ReminderView[] = [],
 ): EvolutionDocument {
   const documents = deps.documents()
   const state = deps.state()
   const settings = deps.settings()
-  const diary = readDiary(documents)
+  const allDiary = readDiary(documents)
+  const diary = allDiary
     .slice(-DIARY_VIEW_LIMIT)
     .reverse()
     .map((entry) => ({
@@ -420,6 +501,13 @@ function project(
     },
     transfer: transfer ?? { name: '', mime: '', base64: '' },
     request: { op: '', value: '' },
+    timeBase: deps.timeBase?.() ?? { effective: '', source: '', learnedAt: '' },
+    // 全量统计（不受 `DIARY_VIEW_LIMIT` 影响）：界面靠它说"一共写了多少天、看过多少天"。
+    diaryStats: {
+      total: allDiary.length,
+      opened: allDiary.filter((entry) => entry.openedAt !== '').length,
+    },
+    reminders: [...reminders],
     notice: '',
   }
 }
@@ -448,9 +536,10 @@ export function installEvolutionSection(ctx: Context, log: Log, deps: EvolutionS
     if (!state.attached) return
     const works = await deps.works().catch(() => [] as WorkItem[])
     const threads = await deps.threads().catch(() => [] as string[])
+    const reminders = (await deps.reminders?.().catch(() => [] as ReminderView[])) ?? []
     // 传输有寿命：20 秒内没被取走就作废（否则那份 base64 会一直挂在文档里，每次推送都搬一遍）。
     const fresh = pendingTransfer !== undefined && Date.now() - pendingTransfer.at < 20_000 ? pendingTransfer : undefined
-    const doc = project(deps, works, threads, fresh)
+    const doc = project(deps, works, threads, fresh, reminders)
     doc.notice = notice ?? (readDoc(state.bridge)?.notice ?? '')
     writeDoc(state, log, doc)
     // 传输只给一次：写进去就清掉，下次投影里不会再出现同一份字节。
@@ -472,6 +561,25 @@ export function installEvolutionSection(ctx: Context, log: Log, deps: EvolutionS
      * 才没有炸（2026-11-24 写测试时才发现：假替身不去重，测试直接挂死）。
      */
     if (request === undefined || request.op === '') return
+    // 实验模式：直接把精力写成指定值。
+    if (request.op === 'energy') {
+      const value = Number(request.value)
+      if (!Number.isFinite(value) || value < 0 || value > 100) {
+        await refresh('精力要填 0–100 之间的数。')
+        return
+      }
+      if (deps.writeEnergy === undefined) {
+        await refresh('这一版不能直接改精力。')
+        return
+      }
+      try {
+        await deps.writeEnergy(Math.round(value))
+        await refresh(`精力已直接写成 ${Math.round(value)}。`)
+      } catch (error) {
+        await refresh(`没改成（${error instanceof Error ? error.message : String(error)}）。`)
+      }
+      return
+    }
     // 改"一天最多醒几次"：写的是套件配置（覆盖层里的 modules.evolution）。
     if (request.op === 'cap') {
       const value = Number(request.value)

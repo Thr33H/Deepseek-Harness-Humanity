@@ -312,3 +312,25 @@ test('删候选：宿主说删不了就照实说，不假装删成功', async ()
   assert.match(notice, /没删成/)
   assert.match(notice, /可能刚变过/, '原因要原样带出来')
 })
+
+test('日记统计走全量：明细只带 30 篇，但总数与被翻阅天数要算全库', async () => {
+  // 45 天，每 3 天里有 1 天被翻开过 ⇒ 明细只带 30 篇，统计必须是 45 / 15。
+  const entries = Array.from({ length: 45 }, (_, index) => {
+    const day = new Date(Date.UTC(2026, 9, 1) + index * 86_400_000).toISOString().slice(0, 10)
+    return {
+      date: day,
+      text: `第 ${index} 天`,
+      createdAt: `${day}T15:00:00.000Z`,
+      openedAt: index % 3 === 0 ? '2026-11-01T00:00:00.000Z' : '',
+      noticedAt: '',
+    }
+  })
+  const { docs } = await mount({ diary: { entries } })
+  const doc = docs.get('humanity-evolution')
+
+  assert.equal(doc.diary.length, 30, '明细只带最近 30 篇')
+  // 这个用例两边都不相等，否则「等于 diary.length」也能蒙过去。
+  assert.notEqual(doc.diaryStats.total, doc.diary.length, '总数不该等于明细条数')
+  assert.equal(doc.diaryStats.total, 45, '一共写了多少天')
+  assert.equal(doc.diaryStats.opened, 15, '被翻开过的天数')
+})

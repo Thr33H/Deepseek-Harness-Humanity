@@ -57,6 +57,7 @@ export const workbenchZh = {
   'workbench.evolution.room.nowAt': '现在住在这里：{path}',
   'workbench.evolution.room.pending': '改成了 {path} —— 她手头这一轮结束就搬过去（旧会话留在原处）。',
   'workbench.evolution.room.legacy': '现在住在老位置（还没填过）。',
+  'workbench.evolution.room.legacyName': '老位置（还没填过）',
   'workbench.evolution.error': '上一次没排上：{reason}',
   'workbench.evolution.diary.title': '她的日记',
   'workbench.evolution.diary.hint':
@@ -156,6 +157,7 @@ export const workbenchEn = {
   'workbench.evolution.room.nowAt': 'Living here now: {path}',
   'workbench.evolution.room.pending': 'Changed to {path} — she moves after her current turn finishes (the old session stays put).',
   'workbench.evolution.room.legacy': 'Still at the old place (never set).',
+  'workbench.evolution.room.legacyName': 'Legacy location (never set)',
   'workbench.evolution.error': 'Last scheduling attempt failed: {reason}',
   'workbench.evolution.diary.title': 'Her diary',
   'workbench.evolution.diary.hint':

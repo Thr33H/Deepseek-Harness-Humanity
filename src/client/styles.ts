@@ -85,21 +85,18 @@ export const hint: CSSProperties = {
 }
 
 /**
- * 独立功能开关的卡片：一个带边框的小行，与人格编辑区**视觉分隔**。
+ * 独立功能开关的一行（0.10.16 去掉外框）。
  *
- * 与列表里的卡片（`card-styles.ts`）分开：那是"一条数据"，这里是"一个能改变行为的功能"，
- * 需要更像控件、能一眼看出与旁边内容不是同一类东西。
+ * 原来套了一个带边框的小卡片，理由是"与人格编辑区视觉分隔"。但这一行现在排在
+ * 「你的底色」卡片内部、字段之前，外面已经有卡片边框了 —— 再套一层等于框里套框
+ * （用户 2026-11-29：把那个框取消掉）。
  */
-export const toggleCard: CSSProperties = {
+export const toggleRow: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
   justifyContent: 'space-between',
   gap: 16,
-  marginTop: 16,
-  padding: '12px 16px',
-  border: '1px solid var(--dsw-alias-border-l2)',
-  borderRadius: 10,
-  background: 'var(--dsw-alias-bg-layer-1)',
+  padding: '4px 0',
 }
 
 /** 开关卡片左侧的文案块（标签 + 一句说明）。 */
@@ -118,5 +115,24 @@ export const toggleState: CSSProperties = {
   fontSize: '0.9em',
 }
 
-/** 页内的按钮组（模块页签本身已改用 `tab-styles.ts` 的卡片）。 */
-export const tabRow: CSSProperties = { display: 'flex', gap: 8 }
+/**
+ * 页面导航条：七个按钮一行排开，右侧挂当前模式。
+ *
+ * 为什么是 7 列固定网格而不是自适应：内容列固定 880px，七张卡各约 118px 排得下；
+ * 写成自适应在窄视口会折行，出现"最后一张单独一行"的参差。
+ */
+export const navBar: CSSProperties = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: 16,
+  marginTop: 24,
+}
+
+/** 导航条的按钮网格（占满导航条剩下的宽度）。 */
+export const navGrid: CSSProperties = {
+  display: 'grid',
+  gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
+  gap: 8,
+  flex: 1,
+  minWidth: 0,
+}

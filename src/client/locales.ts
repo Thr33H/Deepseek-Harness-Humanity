@@ -7,6 +7,7 @@
  */
 
 import { emotionEn, emotionZh } from './emotion-locales.js'
+import { pagesEn, pagesZh } from './pages-locales.js'
 import { workbenchEn, workbenchZh } from './workbench-locales.js'
 
 /**
@@ -20,6 +21,19 @@ const memoryZh = {
   'memory.tab.persona': '人格',
   'memory.tab.memory': '记忆',
   'memory.title': '记忆',
+  'memory.freshness': '新鲜度（绿=还牢 · 黄=在淡 · 红=快忘）',
+  'memory.stat.public': '公开',
+  'memory.stat.private': '隐私',
+  'memory.stat.today': '今天新增',
+  'memory.search.placeholder': '搜内容…',
+  'memory.filter.about': '关于谁',
+  'memory.filter.all': '全部',
+  'memory.sort': '排序',
+  'memory.sort.newest': '最新',
+  'memory.sort.strong': '最牢',
+  'memory.sort.weak': '最淡',
+  'memory.noMatch': '没有符合条件的条目。',
+  'memory.opened': '👁 你看过',
   'memory.reload': '重新加载',
   'memory.loading': '正在读取…',
   'memory.unavailable': '读不到记忆：工作台通道还没就绪（或这个版本还没接上）。记忆本身仍在正常写入与检索。',
@@ -58,6 +72,19 @@ const memoryEn = {
   'memory.tab.persona': 'Persona',
   'memory.tab.memory': 'Memory',
   'memory.title': 'Memory',
+  'memory.freshness': 'Freshness (green = holding, amber = fading, red = nearly gone)',
+  'memory.stat.public': 'open',
+  'memory.stat.private': 'private',
+  'memory.stat.today': 'added today',
+  'memory.search.placeholder': 'Search content…',
+  'memory.filter.about': 'About',
+  'memory.filter.all': 'All',
+  'memory.sort': 'Sort',
+  'memory.sort.newest': 'Newest',
+  'memory.sort.strong': 'Strongest',
+  'memory.sort.weak': 'Faintest',
+  'memory.noMatch': 'Nothing matches.',
+  'memory.opened': '👁 You opened this',
   'memory.reload': 'Reload',
   'memory.loading': 'Reading…',
   'memory.unavailable': 'Memory is unreadable: the workbench channel is not ready (or this build has not wired it). Memory itself is still being written and recalled.',
@@ -286,9 +313,15 @@ const personaEn = {
   'persona.characterAxisMissing': 'Missing (not provided at initialization)',
 } satisfies Record<keyof typeof personaZh, string>
 
-/** 人格 + 情绪 + 记忆三套文案合成同一个字典（对 DSH 仍只是一个 `humanity` 字典；`en` 同键检查照旧）。 */
-export const zh = { ...workbenchZh, ...personaZh, ...emotionZh, ...memoryZh }
-export const en = { ...workbenchEn, ...personaEn, ...emotionEn, ...memoryEn } satisfies Record<keyof typeof zh, string>
+/** 人格 + 情绪 + 记忆 + 七个页面合成同一个字典（对 DSH 仍只是一个 `humanity` 字典；`en` 同键检查照旧）。 */
+export const zh = { ...workbenchZh, ...personaZh, ...emotionZh, ...memoryZh, ...pagesZh }
+export const en = {
+  ...workbenchEn,
+  ...personaEn,
+  ...emotionEn,
+  ...memoryEn,
+  ...pagesEn,
+} satisfies Record<keyof typeof zh, string>
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {

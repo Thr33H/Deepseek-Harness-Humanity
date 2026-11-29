@@ -98,6 +98,77 @@ export class EmotionWorkbenchController {
   /** 读快照（引用稳定）。 */
   readonly getSnapshot = (): EmotionSnapshot => this.snapshot
 
+  /**
+   * 实验模式：把一条情绪的强度写成指定值（走命令槽，见 {@link send}）。
+   * @param kind - 情绪种类 id。
+   * @param target - 冲谁（`user` / `self` / `world`）。
+   * @param intensity - 目标强度（0–100，宿主会夹）。
+   */
+  async setCharge(kind: string, target: string, intensity: number): Promise<boolean> {
+    return this.send('set', { kind, target, intensity })
+  }
+
+  /**
+   * 实验模式：改关系温度（0–100）。
+   * @param warmth - 目标温度。
+   */
+  async setWarmth(warmth: number): Promise<boolean> {
+    return this.send('warmth', String(Math.round(warmth)))
+  }
+
+  /**
+   * 实验模式：改某一处被磨出来的敏感（0–1）。
+   * @param kind - 情绪种类 id。
+   * @param target - 冲谁。
+   * @param level - 目标水平（0–1）。
+   */
+  async setSensitivity(kind: string, target: string, level: number): Promise<boolean> {
+    return this.send('sensitivity', { kind, target, level })
+  }
+
+  /**
+   * 往命令槽放一条指令，然后重读投影。
+   *
+   * 走**命令槽**而不是整份覆盖：这份文档的唯一对方是宿主投影，客户端整份写回去
+   * 会和下一次投影互相盖。所以这里只放一条指令，宿主执行完再投影回来。
+   *
+   * 先重读一次拿最新修订号：修订号对不上时宿主会拒绝，而这一页每 30 秒轮询，
+   * 手上的快照很可能已经过期。
+   * @param op - 命令名（`set` / `warmth` / `sensitivity`）。
+   * @param value - 载荷（字符串直接放，对象会被序列化）。
+   * @returns 写成功为 `true`。
+   */
+  private async send(op: string, value: unknown): Promise<boolean> {
+    const channel = this.channel
+    if (channel === undefined) return false
+    let described
+    try {
+      described = await channel.describe()
+    } catch (error) {
+      this.set({ ...this.snapshot, error: error instanceof Error ? error.message : String(error) })
+      return false
+    }
+    if (described === undefined || described === null || described.ok !== true) {
+      this.set({ ...this.snapshot, error: described?.error?.message ?? '宿主没有返回可用的数据' })
+      return false
+    }
+    const view = described.value.namespaces.find((entry) => entry?.ns === EMOTION_NAMESPACE)
+    if (view === undefined) return false
+    const payload = typeof value === 'string' ? value : JSON.stringify(value)
+    try {
+      const result = await channel.update(EMOTION_NAMESPACE, { request: { op, value: payload } }, view.revision)
+      if (result === undefined || result === null || result.ok !== true) {
+        this.set({ ...this.snapshot, error: result?.error?.message ?? '写入被拒绝' })
+        return false
+      }
+    } catch (error) {
+      this.set({ ...this.snapshot, error: error instanceof Error ? error.message : String(error) })
+      return false
+    }
+    await this.load({ quiet: true })
+    return true
+  }
+
   /** 替换快照并通知订阅者。 */
   private set(next: EmotionSnapshot): void {
     this.snapshot = next

@@ -97,6 +97,15 @@ export interface TellView {
   lastReason: string
 }
 
+/** 她给你排的一件事（系统定时任务表里、投在她会话里的那些，去掉她自己那三条固定通道）。 */
+export interface ReminderView {
+  title: string
+  /** 计划时刻（ISO；循环类任务为空串）。 */
+  at: string
+  /** `at` / `after` / `rrule`。 */
+  kind: string
+}
+
 /** 整份投影。 */
 export interface EvolutionDocument {
   status: DayStatusView
@@ -117,6 +126,12 @@ export interface EvolutionDocument {
    * 早就不是日期专用的一条通道了 —— 名字跟用途对不上，下一个人一定会读错。
    */
   request: { op: string; value: string }
+  /** 时间基准的真相：生效时区 / 它从哪来 / 什么时候学到的（空串 = 还不知道）。 */
+  timeBase: { effective: string; source: string; learnedAt: string }
+  /** 日记的全量统计（`diary` 只带最近 30 篇，数它是不准的）。 */
+  diaryStats: { total: number; opened: number }
+  /** 她给你排的提醒（系统定时任务里投在她会话的那些）。 */
+  reminders: ReminderView[]
   notice: string
 }
 
@@ -150,6 +165,9 @@ export function emptyEvolutionDocument(): EvolutionDocument {
     tell: { pending: '', pendingShow: '', lastAt: '', lastText: '', lastShow: '', unread: false, lastReason: '' },
     transfer: { name: '', mime: '', base64: '' },
     request: { op: '', value: '' },
+    timeBase: { effective: '', source: '', learnedAt: '' },
+    diaryStats: { total: 0, opened: 0 },
+    reminders: [],
     notice: '',
   }
 }
@@ -192,6 +210,8 @@ export function asEvolutionDocument(value: unknown): EvolutionDocument {
       })
     : []
   const request = (typeof raw.request === 'object' && raw.request !== null ? raw.request : {}) as Record<string, unknown>
+  const tb = (typeof raw.timeBase === 'object' && raw.timeBase !== null ? raw.timeBase : {}) as Record<string, unknown>
+  const ds = (typeof raw.diaryStats === 'object' && raw.diaryStats !== null ? raw.diaryStats : {}) as Record<string, unknown>
   const growRaw = (typeof raw.grow === 'object' && raw.grow !== null ? raw.grow : {}) as Record<string, unknown>
   const candidates = Array.isArray(growRaw.candidates)
     ? growRaw.candidates.map((item) => {
@@ -259,6 +279,26 @@ export function asEvolutionDocument(value: unknown): EvolutionDocument {
       op: typeof request.op === 'string' ? request.op : '',
       value: typeof request.value === 'string' ? request.value : '',
     },
+    timeBase: {
+      effective: typeof tb.effective === 'string' ? tb.effective : '',
+      source: typeof tb.source === 'string' ? tb.source : '',
+      learnedAt: typeof tb.learnedAt === 'string' ? tb.learnedAt : '',
+    },
+    diaryStats: {
+      total: typeof ds.total === 'number' && Number.isFinite(ds.total) ? ds.total : 0,
+      opened: typeof ds.opened === 'number' && Number.isFinite(ds.opened) ? ds.opened : 0,
+    },
+    reminders: (Array.isArray(raw.reminders) ? raw.reminders : [])
+      .map((entry) => {
+        const item = (entry ?? {}) as Record<string, unknown>
+        return {
+          title: typeof item.title === 'string' ? item.title : '',
+          at: typeof item.at === 'string' ? item.at : '',
+          kind: typeof item.kind === 'string' ? item.kind : '',
+        }
+      })
+      // 没标题的条目对用户没有任何意义（系统里那些内部卡片就是空的），直接不显示。
+      .filter((item) => item.title !== ''),
     notice: typeof raw.notice === 'string' ? raw.notice : '',
   }
 }

@@ -228,7 +228,14 @@ test('remote 走可选注入，且注入的是命名空间服务 remote.settings
   // 旧写法只注入父服务 `remote` 会抢跑（命名空间 `remote.settings` 由 api-remotes 异步挂载）；
   // 0.1.7 起工作台改走自有数据面，调用面是客户端 `connection` 服务（`rpc.call('/api', …)`），
   // 所以这里必须逐个钉住 `['connection']` —— 写成别的（或写回旧值）就是通道又挂错了侧。
-  assert.deepEqual(injected, [['connection'], ['connection'], ['connection'], ['connection']])
+  // 0.10 起是五条：人格 / 情绪 / 记忆 / 自主 / 设置（设置页要读模式，模式决定整块界面能改什么）。
+  assert.deepEqual(injected, [
+    ['connection'],
+    ['connection'],
+    ['connection'],
+    ['connection'],
+    ['connection'],
+  ])
 
   assert.deepEqual(
     localeNamespaces.map((entry) => entry.ns),
@@ -291,7 +298,7 @@ test('侧栏字形只画图标，不包按钮（按钮由侧栏外壳负责）',
   assert.doesNotMatch(markup, /<button/)
 })
 
-test('工作台能渲染：总览两项（无通道时如实说读不到）+ 页签', async () => {
+test('工作台能渲染：七个页面按钮 + 默认落在概览', async () => {
   const descriptor = await loadBundle()
   const plugin = descriptor.factory(createPlatformRequire())
   const { ctx, registrations, localeNamespaces } = createFakeContext()
@@ -302,43 +309,31 @@ test('工作台能渲染：总览两项（无通道时如实说读不到）+ 页
   await settle()
   const markup = render(nodeRequire('react').createElement(mainComponent(registrations), { t: translate }))
 
-  assert.match(markup, /Humanity/)
-  // 界面是给用户看的：里程碑编号、占位、裁撤这类**开发进度黑话**不该出现（用户 2026-09-26 定）。
+  // 界面是给用户看的：里程碑编号、占位、裁撤这类**开发进度黑话**不该出现。
   for (const jargon of ['M6', 'M5', '占位', '已裁撤', '未接入']) {
     assert.ok(!markup.includes(jargon), `界面里不该出现开发黑话「${jargon}」`)
   }
-  // 旧引擎的「待确认」常驻卡片随引擎一起删除：没有东西可确认了。
-  assert.ok(!markup.includes('待确认'), '旧引擎拆除后不该再有待确认卡片')
 
-  // 总览两项：姓名 / 记忆条数（2026-11-23 起不再有"策略摘要/最近行为/消耗"）。
-  assert.match(markup, /总览/)
-  for (const label of ['姓名', '记忆']) {
-    assert.ok(markup.includes(label), `总览区缺少指标：${label}`)
+  // 七个页面按钮（0.10 起：概览 / 灵魂 / 身份卡 / 情绪 / 记忆 / 自主 / 设置）。
+  for (const label of ['概览', '灵魂', '身份卡', '情绪', '记忆', '自主', '设置']) {
+    assert.ok(markup.includes(label), `导航条缺少页面按钮：${label}`)
   }
-  // 姓名来自信息：测试里没设过 ⇒ 如实说"还没设置"，不编一个名字。
+
+  // 默认落在**概览**：四组指标齐。
+  for (const label of ['她是谁', '她此刻', '她的动向', '她的积累']) {
+    assert.ok(markup.includes(label), `概览缺少分组：${label}`)
+  }
+  // 姓名来自底色：测试里没设过 ⇒ 如实说"还没设置"，不编一个名字。
   assert.match(markup, /还没设置/, '没设姓名时不许编')
-  // 记忆来自宿主投影（控制器未接通道 ⇒ 如实说读不到）。
-  assert.equal(markup.split('暂时读不到').length - 1, 1, '记忆指标无通道时如实说读不到')
-  assert.ok(!markup.includes('后续版本提供'), '不再有"后续版本提供"这种空头承诺')
+  // 情绪/自主/记忆没有数据 ⇒ 如实说读不到，不填推定值。
+  assert.ok(markup.includes('暂时读不到'), '没有投影时如实说读不到')
 
-  // 三张模块页签（人格 / 情绪 / 记忆）仍在。
-  for (const label of ['总览', '记忆', '情绪']) {
-    assert.ok(markup.includes(label), `工作台缺少页面/页签：${label}`)
-  }
-  assert.ok(!markup.includes('计划中的页面') && !markup.includes('数据 / 设置'), '不该再有页面清单与占位项')
+  // 七个按钮等宽，当前页只有一张亮着。
+  assert.match(markup, /grid-template-columns:repeat\(7, minmax\(0, 1fr\)\)/, '导航条是七张等宽卡片')
+  assert.equal(markup.split('aria-current="page"').length - 1, 1, '当前页只能有一个亮着')
 
-  // 说明收进「?」（用户 2026-09-26）：界面上只留一个圈问号，解释文字不再铺成灰字段落。
-  // 判据是"去掉气泡与 aria-label 之后还看得见吗"——同一句话留在 ? 里可以，铺在正文里不行。
-  const visible = visibleText(markup)
-  for (const gone of ['各模块的开关在 DSH 设置里', '这几项读的是当前真实状态', '她会记住你说过的事']) {
-    assert.ok(!visible.includes(gone), `说明文字不该再直接铺在界面上：${gone}`)
-  }
-  assert.ok(countHints(markup) >= 5, '卡片与条目旁边都要有「?」入口')
-  assert.match(markup, /data-tooltip="[^"]*DSH 设置/, '「?」里必须如实指路：开关在 DSH 设置里调')
-
-  // 页签换成卡片式：三张等宽卡片，当前页只有一张亮着。
-  assert.match(markup, /grid-template-columns:repeat\(4, minmax\(0, 1fr\)\)/, '页签是四张等宽卡片')
-  assert.equal(markup.split('aria-current="page"').length - 1, 1, '当前页只能有一张卡片亮着')
+  // 说明收进「?」：界面上只留圈问号，解释文字不再铺成灰字段落。
+  assert.ok(countHints(markup) >= 4, '标题与分组旁都要有「?」入口')
 })
 
 test('总览：接上投影后显示真实记忆条数（真数据优先于空态）', async () => {
@@ -348,26 +343,24 @@ test('总览：接上投影后显示真实记忆条数（真数据优先于空�
   const translate = translator(localeNamespaces)
 
   const memory = fakeSnapshotController({ status: 'ready', doc: { entries: [], stats: { total: 9 }, projectedAt: '', storeReady: true } })
-  const markup = render(nodeRequire('react').createElement(client.OverviewPanel, { t: translate, memory }))
+  const markup = render(nodeRequire('react').createElement(client.OverviewPage, { t: translate, memory }))
 
   assert.match(markup, /9 条/, '记忆指标读宿主投影里的条数')
-  assert.ok(!markup.includes('暂时读不到'), '有数据时不该再说读不到')
-  // 字体口径（用户 2026-09-26）：左侧指标名小一号，右侧取值大一号并加粗。
+  // 字体口径：左侧指标名小一号，右侧取值大一号并加粗。
   assert.match(markup, /font-size:13px/, '指标名要小一号')
   assert.match(markup, /font-size:17px;font-weight:600/, '取值要大一号且加粗')
 })
 
-test('人格页在通道就绪时渲染出可编辑的底色与信息（M2 步 6）', async () => {
+test('灵魂页与身份卡页在通道就绪时渲染出可编辑的底色、性格与信息', async () => {
   const document = emptyPersona()
   document.identityCard.fields[0].value = '小安'
   document.identityCard.initializedAt = '2026-09-23T00:00:00.000Z'
   document.identityCard.sealedAt = '2026-09-23T00:00:00.000Z'
   document.mutableLayer.sections[1].items = ['先给结论，再给依据']
 
-  const descriptor = await loadBundle()
-  const plugin = descriptor.factory(createPlatformRequire())
-  const { ctx, registrations, localeNamespaces } = createFakeContext(createFakeChannel(document).channel)
-  plugin.apply(ctx)
+  const client = (await loadBundle()).factory(createPlatformRequire())
+  const { ctx, localeNamespaces } = createFakeContext(createFakeChannel(document).channel)
+  client.apply(ctx)
 
   const dictionary = localeNamespaces[0].dicts.zh
   const translate = (key) => {
@@ -376,21 +369,36 @@ test('人格页在通道就绪时渲染出可编辑的底色与信息（M2 步 6
     return value
   }
 
-  await settle()
-  const markup = render(nodeRequire('react').createElement(mainComponent(registrations), { t: translate }))
+  // 两个页面读同一份文档：单独起一个控制器，等它就绪后再渲染。
+  const controller = new client.PersonaWorkbenchController()
+  controller.attach(createFakeChannel(document).channel)
+  for (let attempt = 0; attempt < 20 && controller.getSnapshot().status !== 'ready'; attempt += 1) await settle()
+  assert.equal(controller.getSnapshot().status, 'ready', '控制器没在预期时间内读到文档')
 
-  // 底色与信息是**两张独立卡片**（用户 2026-09-23 最终布局），各自有标题。
-  assert.match(markup, /底色/)
-  assert.match(markup, /信息/)
+  const h = nodeRequire('react').createElement
+  const policy = client.policyOf('lab')
+  const markup = render(
+    h(
+      'div',
+      null,
+      h(client.SoulPage, { t: translate, controller, policy }),
+      h(client.IdentityCardPage, { t: translate, controller, policy }),
+    ),
+  )
+
+  // 底色与信息是**两张独立卡片**，分属两页，各自有标题。
+  assert.match(markup, /你的底色/)
+  assert.match(markup, /你的信息/)
   assert.match(markup, /已封存/)
-  // 底色的值来自宿主文档（只读渲染也算证明"读到了"）。0.1.13：内容是**一直可编辑的输入框**，
-  // 名称才是纯文字 —— 值出现在 `value="…"` 里。
+  // 底色的值来自宿主文档。内容是**一直可编辑的输入框**，名称才是纯文字 —— 值出现在 `value="…"` 里。
   assert.match(markup, /value="小安"/, '默认态就把内容放在输入框里')
   // 信息按小标题铺开，内容在**默认可编辑**的多行框里。
   assert.match(markup, /先给结论，再给依据/)
   assert.match(markup, /保存/)
   // 没有改动时保存按钮必须是禁用的：不给出"点了却什么都不发生"的按钮。
   assert.match(markup, /<button[^>]*disabled[^>]*>保存<\/button>/)
+  // 年龄：从封存那一刻算起，出现在灵魂页。
+  assert.match(markup, /基本信息/)
 
   // 独立判断开关（顶层 humanity 配置，不是人格文档字段）：控件在、默认选中、状态文字在。
   assert.match(markup, /🧠 独立判断模式/, '开关的标签文案必须渲染出来')
@@ -398,17 +406,100 @@ test('人格页在通道就绪时渲染出可编辑的底色与信息（M2 步 6
   assert.match(markup, /以事实与证据为准，不迎合、不编造/, '说明文字必须渲染出来')
   assert.match(markup, /已开启/, '必须有显式状态文字')
 
-  // 位置：开关在**底色卡片内部、字段之前**，并用一条横线与字段分隔（用户 2026-09-23 最终决定）。
+  // 位置：开关在**底色卡片内部、字段之前**，并用一条横线与字段分隔。
+  // 锚点用「人格偏好」而不是「姓名」：0.10.12 起姓名归到上面的「基本信息」面板，
+  // 它出现在开关**之前**，拿它当锚点会把顺序判据判错。
   const switchAt = markup.indexOf('🧠 独立判断模式')
   assert.ok(markup.indexOf('底色') < switchAt, '开关属于底色卡片')
-  // 从开关的位置往后找"姓名"：总览区也有一项叫"姓名"，不能撞它。
-  assert.ok(switchAt < markup.indexOf('姓名', switchAt), '开关排在字段之前')
+  assert.ok(switchAt < markup.indexOf('人格偏好', switchAt), '开关排在字段之前')
   assert.ok(switchAt < markup.indexOf('你的信息'), '开关不在「你的信息」那张卡片里')
-  // 同样只在这个座位之后找（总览区的「姓名」在它前面，会把锚点带偏）。
-  const fieldAt = markup.indexOf('姓名', switchAt)
-  const ruleAt = markup.indexOf('<hr', switchAt)
-  assert.ok(ruleAt > switchAt && ruleAt < fieldAt, '开关与字段之间必须有横线分隔')
-  assert.equal(markup.includes('底色 · 底色'), false, '旧的内层小标题已删（标题即卡片标题）')
+  const fieldAt = markup.indexOf('人格偏好', switchAt)
+  // 开关与字段之间靠**字段块自带的上边线**隔开，不再单独画一条 `<hr>`
+  //（两者都画就是两条线，用户 2026-11-29 指出过）。
+  assert.match(markup.slice(switchAt, fieldAt), /border-top/, '开关与字段之间要有且只有一条分割线')
+})
+
+test('年龄：填了出生日期就用它，空着按封存时刻；年月算得对', async () => {
+  const client = (await loadBundle()).factory(createPlatformRequire())
+  const sealed = '2026-09-23T00:00:00.000Z'
+  assert.equal(client.birthDateOf('', sealed), sealed, '空着就按封存时刻')
+  assert.equal(client.birthDateOf('   ', sealed), sealed, '空白也算空着')
+  assert.equal(client.birthDateOf('2025-06-01', sealed), '2025-06-01', '填了就用填的那天')
+  const age = client.ageOf('2025-06-01', new Date('2026-09-23T00:00:00.000Z'))
+  assert.deepEqual({ years: age.years, months: age.months }, { years: 1, months: 3 })
+  assert.equal(client.ageOf('', new Date()), undefined, '没有封存时刻 = 还没出生')
+})
+
+test('年龄：概览页也认出生日期（两页必须是同一份口径，不能一个 0 岁一个 1 岁）', async () => {
+  const client = (await loadBundle()).factory(createPlatformRequire())
+  const { ctx, localeNamespaces } = createFakeContext()
+  client.apply(ctx)
+  const translate = translator(localeNamespaces)
+
+  // 封存时刻就是"今天"，所以不填出生日期时年龄应当是 0 天。
+  const today = new Date()
+  const sealedAt = new Date(today.getTime() - 60_000).toISOString()
+  const card = {
+    identityCard: { fields: [], initializedAt: sealedAt, sealedAt },
+    mutableLayer: { sections: [] },
+    character: { derivedAt: '', axes: [] },
+  }
+  const persona = fakeSnapshotController({
+    status: 'ready',
+    writable: false,
+    saving: false,
+    savedAt: '',
+    issues: [],
+    independentJudgment: true,
+    independentJudgmentSaving: false,
+    stored: card,
+    draft: card,
+  })
+
+  const withoutBirthday = render(
+    nodeRequire('react').createElement(client.OverviewPage, { t: translate, persona }),
+  )
+  assert.match(withoutBirthday, /0 天/, '没填出生日期就按封存时刻算（今天封存 = 0 天）')
+
+  // 填一个一年前多的生日：概览必须跟着变。这一条能抓住"概览还在自己按封存时刻算"的回归。
+  const withBirthday = render(
+    nodeRequire('react').createElement(client.OverviewPage, {
+      t: translate,
+      persona,
+      birthday: '2025-06-01',
+    }),
+  )
+  assert.doesNotMatch(withBirthday, /0 天/, '填了出生日期之后不该再显示 0 天')
+  assert.match(withBirthday, /1 岁 /, '按填的那天算（2025-06-01 到今天是 1 岁多）')
+})
+
+test('灵魂页分三部分：基本信息（固定）→ 底色（可增长）→ 性格', async () => {
+  const { client, controller } = await bootUiPersona()
+  const markup = await renderPersona(client, controller)
+
+  // 三块的标题在假字典下是键名（`renderPersona` 的 `t` 只回键名）。
+  const basicAt = markup.indexOf('soul.fixedInfo.title')
+  const cardAt = markup.indexOf('persona.identityCard')
+  const characterAt = markup.indexOf('persona.characterCard')
+  assert.ok(basicAt >= 0, '第一部分要在')
+  assert.ok(cardAt > basicAt, '第二部分排在基本信息之后')
+  assert.ok(characterAt > cardAt, '第三部分排在底色之后')
+
+  // 固定四项都在第一部分。这里用**字典键名**断言：`renderPersona` 的 `t` 只回键名
+  // （这一组判据看的是结构，不是文案；文案由字典测试单独钉）。
+  const basicBlock = markup.slice(basicAt, cardAt)
+  for (const key of ['overview.name', 'overview.gender', 'soul.language', 'soul.birthday']) {
+    assert.ok(basicBlock.includes(`>${key}<`), `基本信息里要有「${key}」这一项`)
+  }
+  // 生日用浏览器自带的日历（`type="date"`），不是手打字符串的文本框。
+  assert.match(basicBlock, /type="date"/, '生日要让用户挑日期，而不是手打')
+
+  // 反面：底色的列表里**不该再出现**那三项（否则就是同一项渲染了两遍）。
+  const listAt = markup.indexOf('data-persona-list="identity"')
+  assert.ok(listAt > 0, '底色的列表要在')
+  for (const key of ['overview.name', 'overview.gender', 'soul.language']) {
+    assert.equal(markup.slice(listAt).includes(`>${key}<`), false, `「${key}」不该再出现在底色列表里`)
+  }
 })
 
 test('崩溃防线：属性兜底、控制器缺失、文档缺数组 —— 三种情形都不抛', async () => {
@@ -530,16 +621,29 @@ async function bootUiPersona(document = uiPersona()) {
   return { client, controller }
 }
 
-/** 渲染整个人格工作台（默认页签 = 人格），返回静态标记。 */
+/**
+ * 渲染人格工作台的两个页面（灵魂 + 身份卡），返回静态标记。
+ *
+ * 为什么是两页一起渲染：0.10 把"她是谁"（底色、性格）与"怎么和她相处"（信息）拆到了两页，
+ * 而这一组断言关心的是**字段的布局形态**（三栏、名称区无输入框、动作并排），不关心它在哪一页。
+ * 合成一次渲染，判据继续有效。
+ *
+ * 权限用 `lab`：那是最开放的一档，所有编辑入口都在——这些判据要检查的正是入口在不在。
+ * 沉浸模式的"入口消失"由 `client-mode.test.mjs` 单独钉。
+ */
 async function renderPersona(client, controller) {
-  const seat = client.createWorkbenchSeat(
-    controller,
-    new client.EmotionWorkbenchController(),
-    new client.MemoryWorkbenchController(),
-    new client.EvolutionWorkbenchController(),
+  const h = nodeRequire('react').createElement
+  const t = (key) => key
+  const policy = client.policyOf('lab')
+  return render(
+    h(
+      'div',
+      null,
+      // `onBirthday` 给一个空操作：给了它才会渲染出日期输入（不给就是只读文字）。
+      h(client.SoulPage, { t, controller, policy, onBirthday: () => {} }),
+      h(client.IdentityCardPage, { t, controller, policy }),
+    ),
   )
-  // `t` 只回键名：这一组断言看的是**结构与标记**，不是文案（文案由字典测试单独钉住）。
-  return render(nodeRequire('react').createElement(seat, { t: (key) => key }))
 }
 
 /** 数一数标记里的**文本输入控件**（复选框不算：底色顶部那个独立判断开关是 checkbox，不是输入框）。 */
@@ -691,7 +795,7 @@ test('V14 正面：同一项的「改名」「删除」在**同一行**（动作
   // ⚠️ 0.1.14：已经没有"可删但不可改名"的项了 —— 自定义项两个动作都有（上面已验），
   // 原生项两个都没有（下面验）。旧用例里那半段（拿「经验教训」当"标准小节"）随产品决定删除。
   // 锁定项（两个动作都没有）：动作格作为**空占位**仍然在（三栏结构要一致），但里面没有任何动作。
-  for (const id of ['identity:0', 'section:对TA的称呼']) {
+  for (const id of ['identity:2', 'section:对TA的称呼']) {
     const at = markup.indexOf(`data-persona-actions="${id}"`)
     assert.ok(at >= 0, `${id} 应当有空的动作格占位（三栏结构一致）`)
     const cell = markup.slice(at, markup.indexOf('data-persona-cell="name"', at + 1))
@@ -709,14 +813,15 @@ test('V15 正面：底色的输入框**会被拉满整列**（长值可读，不
 
   // ① 值本身完整可达（必要条件；真正的病根在宽度上，所以下面还有 ②）。
   assert.match(markup, /value="本名：「示例」；别名：「例子」或「例」"/, '姓名长值完整在 value 里')
-  assert.match(markup, /value="示例偏好项；示例标注！"/, '人格偏好长值完整在 value 里')
+  // 0.10.16 起底色的值是多行框，长值以**子节点**形式渲染（不是 `value` 属性）。
+  assert.match(contentRegion(markup, 'identity:2'), /示例偏好项；示例标注！/, '人格偏好长值完整可读')
 
   // ② 控件会被拉满：底色值 / 用户定义值都走 `editorCell`，信息多行框自带 width:100%。
-  for (const id of ['identity:0', 'identity:2', 'identity:4', 'section:决定权', 'section:经验教训']) {
+  for (const id of ['identity:2', 'identity:2', 'identity:4', 'section:决定权', 'section:经验教训']) {
     assert.equal(contentStretchesControl(markup, id), true, `${id} 的控件应当被包装层拉满整列`)
   }
   // ③ 包装层样式读数（人工可核对），以及多行框仍然自带宽度。
-  const tag = openTagOf(markup, 'data-persona-content="identity:0"')
+  const tag = openTagOf(markup, 'data-persona-content="identity:2"')
   assert.match(tag, /display:flex/)
   assert.match(tag, /flex-direction:column/)
   assert.match(tag, /width:100%/)
@@ -740,14 +845,14 @@ test('V16 回归口径：默认态名称区仍无输入框、内容区仍是输�
   const { client, controller } = await bootUiPersona()
   const markup = await renderPersona(client, controller)
 
-  const ids = ['identity:0', 'identity:4', 'section:决定权', 'section:对TA的称呼', 'section:经验教训', 'section:决定权']
+  const ids = ['identity:2', 'identity:4', 'section:决定权', 'section:对TA的称呼', 'section:经验教训', 'section:决定权']
   for (const id of ids) {
     const region = nameRegion(markup, id)
     assert.equal(region.includes('<input'), false, `${id} 的名称区仍不许有输入框`)
     assert.equal(region.includes('<textarea'), false, `${id} 的名称区仍不许有多行框`)
   }
-  for (const id of ['identity:0', 'identity:4']) {
-    assert.match(contentRegion(markup, id), /^<span data-persona-content="[^"]+" data-persona-editor="value"[^>]*><input/)
+  for (const id of ['identity:2', 'identity:4']) {
+    assert.match(contentRegion(markup, id), /^<span data-persona-content="[^"]+" data-persona-editor="value"[^>]*><(?:input|textarea)/)
   }
   assert.match(contentRegion(markup, 'section:经验教训'), /^<span data-persona-content="section:经验教训"[^>]*data-persona-editor="section"[^>]*><textarea/)
 })
@@ -840,59 +945,46 @@ test('V18 判据本身不是恒真的（阴性对照）：固定窄宽 / 下限�
   assert.equal(contentColumnUsable(undefined), false, '读不到列宽定义 ⇒ 不能算成立')
 })
 
-test('V17 正面：每一项的三格都按「名称 → 内容 → 动作」横向排列（动作在内容右侧）', async () => {
+test('V17（0.10.13 改写）：底色是**纵向**排布 —— 名称行在上、输入框在下（与性格那一块对齐）', async () => {
   const { client, controller } = await bootUiPersona()
   const markup = await renderPersona(client, controller)
 
-  const ids = [
-    'identity:0',
-    'identity:1',
-    'identity:2',
-    'identity:3',
-    'identity:4',
-    // 0.1.14：原生小节只剩 4 个；「经验教训」「决定权」是夹具当**自定义项**加进来的，同样三栏一行。
-    'section:对TA的称呼',
-    'section:说话风格',
-    'section:关系',
-    'section:行为边界',
-    'section:经验教训',
-    'section:决定权',
-  ]
-  for (const id of ids) {
-    assert.equal(threeColumnRow(markup, id), true, `${id} 应当是"名称 → 内容 → 动作"三栏一行`)
+  // 判据从"三栏"换成"纵向"：底色列表的容器必须是 column，而不是三轨网格。
+  // 这两条是构造上成立的 —— 模板写的是 `flex-direction:column`，它不可能同时是三轨网格。
+  const identityList = openTagOf(markup, 'data-persona-list="identity"')
+  assert.match(identityList, /flex-direction:column/, '底色列表要纵向排列')
+  assert.doesNotMatch(identityList, /grid-template-columns/, '底色列表不再是三栏网格')
+
+  // 每一项：名称在内容**之前**（上），动作与名称同一行（右侧）。
+  for (const id of ['identity:2', 'identity:4']) {
+    const nameAt = at(markup, `data-persona-cell="name" data-persona-item="${id}"`)
+    const contentAt = at(markup, `data-persona-content="${id}"`)
+    assert.ok(nameAt < contentAt, `${id}：名称在上，输入框在下`)
   }
 
-  // 两个列表容器都是**三轨网格**，且列宽定义一致（这样跨列表也对齐）。
-  // （0.1.14：`userDefined` 列表随区块下线，不再渲染。）
-  for (const kind of ['identity', 'section']) {
-    const tag = openTagOf(markup, `data-persona-list="${kind}"`)
-    assert.match(tag, /display:grid/)
-    assert.equal(splitTracks(tracksOf(markup, kind)).length, 3, `${kind} 列表必须是三轨`)
-    assert.equal(tracksOf(markup, kind), tracksOf(markup, 'identity'), '三张列表的栅格必须完全一致')
-  }
-
-  // 垂直居中：容器声明 align-items:center（用户要的"整齐"）。
-  assert.match(openTagOf(markup, 'data-persona-list="section"'), /align-items:center/)
-
-  // 反面：动作**不在**内容下方 —— 若把动作格排在内容格之前（旧的"名字下方"版式），判据为假。
-  const oldOrder = markup
-    .replace('data-persona-cell="name" data-persona-item="section:决定权"', 'data-persona-cell="name" data-persona-item="__moved__"')
-  assert.equal(threeColumnRow(oldOrder, 'section:决定权'), false, '名称格挪走之后判据必须为假（判据不是恒真的）')
+  // 信息小节仍是三栏（这一块没改，判据照旧成立）：两页各自守住自己的版式。
+  const sectionList = openTagOf(markup, 'data-persona-list="section"')
+  assert.match(sectionList, /display:grid/, '信息小节仍是三栏网格')
+  assert.equal(splitTracks(tracksOf(markup, 'section')).length, 3, '信息小节必须是三轨')
+  assert.match(sectionList, /align-items:center/)
+  assert.equal(threeColumnRow(markup, 'section:决定权'), true, '信息小节仍是"名称 → 内容 → 动作"一行')
 })
 
 test('V18 正面：内容栏弹性吃满且下限 240px；控件确实落在这条弹性轨里', async () => {
   const { client, controller } = await bootUiPersona()
   const markup = await renderPersona(client, controller)
 
-  // ① 两道栅格（底色 / 信息）都必须满足"弹性 + 下限"。
-  //    （0.1.14：「用户定义」列表随区块下线，不再渲染，因此不再有第三道。）
-  for (const kind of ['identity', 'section']) {
-    const tracks = tracksOf(markup, kind)
-    assert.equal(contentColumnUsable(tracks), true, `${kind} 的内容栏必须弹性吃满且有 ≥240px 下限（实际：${tracks}）`)
-  }
+  // ① 信息小节那道栅格必须满足"弹性 + 下限"。
+  //    （底色 0.10.13 起改成纵向排布、不再有三栏，因此不在"三轨"判据范围内 —— 见 V17。）
+  const sectionTracks = tracksOf(markup, 'section')
+  assert.equal(
+    contentColumnUsable(sectionTracks),
+    true,
+    `信息小节的内容栏必须弹性吃满且有 ≥240px 下限（实际：${sectionTracks}）`,
+  )
 
   // ② 控件确实落在这条弹性轨里（V15 的判据：包装层把控件拉满整格）。
-  for (const id of ['identity:0', 'identity:2', 'identity:4', 'section:经验教训', 'section:决定权']) {
+  for (const id of ['identity:2', 'identity:2', 'identity:4', 'section:经验教训', 'section:决定权']) {
     assert.equal(contentStretchesControl(markup, id), true, `${id} 的内容控件必须被拉满弹性轨`)
   }
 
@@ -919,10 +1011,10 @@ test('V5 形态：**名称区没有输入框**，而**内容区一直是输入�
   const markup = await renderPersona(client, controller)
 
   // ① 内容区：每一项都有可编辑控件（单行框 / 多行框），**不需要**先点一下。
-  for (const id of ['identity:0', 'identity:4']) {
+  for (const id of ['identity:2', 'identity:4']) {
     assert.match(
       contentRegion(markup, id),
-      new RegExp(`^<span data-persona-content="${id}"[^>]*data-persona-editor="value"[^>]*><input`),
+      new RegExp(`^<span data-persona-content="${id}"[^>]*data-persona-editor="value"[^>]*><(?:input|textarea)`),
       `${id} 的内容区必须是输入框`,
     )
   }
@@ -933,7 +1025,7 @@ test('V5 形态：**名称区没有输入框**，而**内容区一直是输入�
   )
 
   // ② 名称区：一个输入控件都没有（这就是用户说的"名称不要输入框"）。
-  for (const id of ['identity:0', 'identity:4', 'section:决定权', 'section:经验教训', 'section:对TA的称呼']) {
+  for (const id of ['identity:2', 'identity:4', 'section:决定权', 'section:经验教训', 'section:对TA的称呼']) {
     const region = nameRegion(markup, id)
     assert.equal(region.includes('<input'), false, `${id} 的名称区不该有输入框`)
     assert.equal(region.includes('<textarea'), false, `${id} 的名称区不该有多行框`)
@@ -950,11 +1042,12 @@ test('V5 阴性对照：名称区**不**是可编辑控件，内容区才是 —
   const { client, controller } = await bootUiPersona()
   const markup = await renderPersona(client, controller)
 
-  // 底色第一项：名称「姓名」是纯文字（`<span>`），内容「小安」在 `<input value>` 里。
-  const name = nameRegion(markup, 'identity:0')
-  assert.match(name, />姓名</, '名称以一串纯文字出现')
+  // 底色里剩下的核心字段：名称「人格偏好」是纯文字（`<span>`），内容在 `<input>` 里。
+  // （姓名/性别/主语言 0.10.12 起归到上面的「基本信息」面板，不再出现在这个列表里。）
+  const name = nameRegion(markup, 'identity:2')
+  assert.match(name, />人格偏好</, '名称以一串纯文字出现')
   assert.equal(name.includes('data-persona-editor'), false, '名称区没有编辑控件')
-  assert.match(contentRegion(markup, 'identity:0'), /value="小安"/, '内容在输入框里')
+  assert.match(contentRegion(markup, 'identity:2'), /<(?:input|textarea)/, '内容在可编辑的框里')
 
   // 小节：名称「经验教训」纯文字；内容进 textarea（值作为子节点渲染）。
   const sectionName = nameRegion(markup, 'section:经验教训')
@@ -972,8 +1065,8 @@ test('V3 正面：**锁定的 8 项**在界面上没有删除入口，其余项�
   const markup = await renderPersona(client, controller)
   const deleteMarker = (id) => `data-persona-action="delete" data-persona-item="${id}"`
 
-  // ① 锁定的 8 项：一个删除控件都没有。
-  for (const id of ['identity:0', 'identity:1', 'identity:2', 'identity:3']) {
+  // ① 锁定的项：一个删除控件都没有。核心字段里只剩「人格偏好」在这张列表里（其余三项归「基本信息」）。
+  for (const id of ['identity:2']) {
     assert.equal(markup.includes(deleteMarker(id)), false, `${id} 是锁定项，界面上不该有删除入口`)
   }
   for (const title of ['对TA的称呼', '说话风格', '行为边界', '关系']) {
@@ -987,9 +1080,9 @@ test('V3 正面：**锁定的 8 项**在界面上没有删除入口，其余项�
     assert.equal(markup.includes(deleteMarker(id)), true, `${id} 应当可以删除`)
   }
 
-  // ③ 位置：三栏顺序 **名称 → 内容 → 动作**（0.1.13 追加 5 的布局：动作在内容**右侧**，
-  //    不再是"名字下方" —— 那条老要求已被用户的新布局取代）。
-  for (const [name, id] of [['归属地', 'identity:4'], ['决定权', 'section:决定权']]) {
+  // ③ 位置：信息小结仍是三栏顺序 **名称 → 内容 → 动作**。
+  //    （底色 0.10.13 起是纵向排布，不在这条判据范围内 —— 见 V17。）
+  for (const [name, id] of [['决定权', 'section:决定权']]) {
     const nameAt = at(markup, `>${name}<`)
     const contentAt = at(markup, `data-persona-content="${id}"`)
     const deleteAt = at(markup, deleteMarker(id))
@@ -1099,11 +1192,15 @@ test('V4 界面半边：删掉的小节不再出现在列表里（不复活成�
 const hasAction = (markup, action, itemId) => markup.includes(`data-persona-action="${action}" data-persona-item="${itemId}"`)
 
 /** 锁定的 8 项（4 个核心身份字段 + 4 个锁定小节）。 */
+/**
+ * 锁定项：不可整项删除、不可改名的那几项。
+ *
+ * ⚠️ 0.10.12 起核心字段拆成两处：姓名 / 性别 / 主语言 归「基本信息」面板，
+ * 只剩「人格偏好」还在底色这张列表里 —— 所以这里只有它一个 identity 项。
+ * 另外三项在基本信息里根本没有删除/改名入口，判据天然成立（见 `FixedInfoPanel`）。
+ */
 const LOCKED_IDS = [
-  'identity:0',
-  'identity:1',
   'identity:2',
-  'identity:3',
   'section:对TA的称呼',
   'section:说话风格',
   'section:关系',
@@ -1159,7 +1256,7 @@ test('V12 不破新口径：默认态名称区仍无输入框；改名态只动�
   const before = await renderPersona(client, controller)
 
   // ① 默认态：**所有**项的名称区都没有输入控件（上一轮的口径不能因为加了改名而破掉）。
-  const allIds = ['identity:0', 'identity:1', 'identity:2', 'identity:3', 'identity:4']
+  const allIds = ['identity:2', 'identity:2', 'identity:2', 'identity:4', 'identity:4']
   // 0.1.14：原生 4 个 + 非原生的自定义小节（含原来的「经验教训」）。
   for (const title of ['对TA的称呼', '说话风格', '行为边界', '关系', '经验教训', '决定权']) {
     allIds.push(`section:${title}`)
@@ -1180,7 +1277,7 @@ test('V12 不破新口径：默认态名称区仍无输入框；改名态只动�
   // ③ 内容区仍可编辑（改的是名字，不是内容）。
   assert.match(contentRegion(during, 'section:经验教训'), /[^>]*><textarea/, '小节内容区照旧是多行框')
   assert.match(contentRegion(during, 'section:决定权'), /[^>]*><textarea/, '小节内容区照旧是多行框')
-  assert.match(contentRegion(during, 'identity:0'), /[^>]*><input/, '底色字段内容区照旧是单行框')
+  assert.match(contentRegion(during, 'identity:2'), /[^>]*><(?:input|textarea)/, '底色字段内容区照旧可编辑')
 })
 
 test('V13 界面：空名 / 没改动 / 重名 / 撞标准名都有明确提示，且确定键禁用', async () => {
@@ -1293,7 +1390,53 @@ async function renderEmotionPage(value) {
   )
 }
 
-test('情绪页：磨出来的敏感按深浅排成条（工作台是这一层唯一的观察窗）', async () => {
+test('情绪页：八种情绪各一个图，每个图里有三条线（对TA / 对自己 / 对事）', async () => {
+  // 历史点是 24 槽：种类 × 对象。这里只给两个点，够画出线。
+  const slot = (kindIndex, targetIndex) => kindIndex * 3 + targetIndex
+  const zero = () => new Array(24).fill(0)
+  const first = zero()
+  const second = zero()
+  // joy(0) 对TA：0 → 70（该图应有明显上升）；trust(1) 对事：0 → 49。
+  second[slot(0, 0)] = 70
+  second[slot(1, 2)] = 49
+  const point = (at, values) => ({ at, values })
+  const markup = await renderEmotionPage({
+    charges: [
+      { kind: 'joy', label: '喜悦', target: 'user', targetLabel: '对TA', intensity: 70, tier: 'clear', cause: '', since: '2026-11-29T00:00:00.000Z' },
+      { kind: 'trust', label: '信任', target: 'world', targetLabel: '', intensity: 49, tier: 'clear', cause: '', since: '2026-11-29T00:00:00.000Z' },
+    ],
+    history: {
+      points: [
+        point('2026-11-29T00:00:00.000Z', first),
+        point('2026-11-29T00:30:00.000Z', second),
+      ],
+    },
+    warmth: 50,
+    warmthCause: '',
+    compositeLabel: '',
+    compositeParts: [],
+    perceived: '',
+    perceivedAt: '',
+    energy: 80,
+    energyLevel: 'fresh',
+    settledAt: '2026-11-29T01:00:00.000Z',
+    updatedAt: '2026-11-29T01:00:00.000Z',
+    notice: '',
+  })
+
+  // 八格 × 三条线 = 24 条折线（同一种情绪冲谁不同，各画各的）。
+  const curves = [...markup.matchAll(/<polyline points="([^"]+)"/g)].map((match) => match[1])
+  assert.equal(curves.length, 24, `八种 × 三种对象，实际 ${curves.length} 条`)
+  // 三种对象三种颜色（图例与线条共用同一套色）。
+  for (const color of ['#4a9eff', '#3fb950', '#d29922']) {
+    assert.ok(markup.includes(color), `缺少对象的颜色 ${color}`)
+  }
+  // 反面：八条一模一样的线说明又退回"只按种类记"了。这里只有两条线带值（70 和 49），
+  // 其余都是 0，所以不能按"线型数量"判，只能要求"至少出现两种不同的形状"。
+  assert.ok(new Set(curves).size >= 2, '不同对象的线不能全一样（那意味着共用了一份数据）')
+})
+
+test('情绪页：敏感不再是独立小节，而是每条情绪问号里的倍数与原因', async () => {
   const markup = await renderEmotionPage({
     charges: [
       {
@@ -1308,8 +1451,7 @@ test('情绪页：磨出来的敏感按深浅排成条（工作台是这一层�
       },
     ],
     sensitivities: [
-      { kind: 'anger', label: '愤怒', target: 'user', targetLabel: '对TA', level: 0.6 },
-      { kind: 'sadness', label: '悲伤', target: 'self', targetLabel: '对自己', level: 0.2 },
+      { kind: 'anger', label: '愤怒', target: 'user', targetLabel: '对TA', level: 0.6, cause: '被否定' },
     ],
     warmth: 40,
     warmthCause: '',
@@ -1324,21 +1466,30 @@ test('情绪页：磨出来的敏感按深浅排成条（工作台是这一层�
     notice: '',
   })
 
-  assert.match(markup, /磨出来的敏感/, '这一栏必须有标题')
-  assert.match(markup, /对TA愤怒/, '带对象前缀')
-  assert.match(markup, /对自己悲伤/)
-  // 条的宽度就是痕迹的深浅（0.6 ⇒ 60%）：不显示数字，但要看得出来有多深。
-  assert.match(markup, /width:60%/)
-  assert.match(markup, /width:20%/)
-  // 深的排前面（宿主已经排好，页面只按顺序画）。
-  assert.ok(markup.indexOf('对TA愤怒') < markup.indexOf('对自己悲伤'), '深的排前面')
-  assert.equal(markup.includes('还没有哪一处被反复磨到'), false, '有痕迹时不该再说没有')
+  // 倍率 = 1 + 0.5 × 0.6 = 1.30（与宿主 `sensitivity.ts` 同一个算式）。
+  assert.match(markup, /×1\.30/, '问号里要写出放大倍数')
+  assert.match(markup, /被否定/, '还要写出是被什么磨出来的')
+  // 独立的那一节已经删掉：这条信息只有问号一个出口（理由见页面里 `sensitivityHintOf` 的注释）。
+  // 判据用"没有二级以内的内嵌小标题"，而不是搜那几个字 —— 「磨出来的敏感」在算法说明的
+  // 问号气泡里仍然会出现（那是口径描述，两回事）。
+  assert.doesNotMatch(markup, /<h3/, '敏感不再单独占一节（页面里不应再有内嵌小标题）')
 })
 
-test('情绪页：旧宿主投影里没有这个字段时，照常渲染并明说"还没有"', async () => {
+test('情绪页：宿主投影里没有 sensitivities 时，问号明说"还没磨出来"（×1.00）', async () => {
   // 加这个字段**之前**的投影里只有 charges / warmth / energy 这些字段。
   const markup = await renderEmotionPage({
-    charges: [],
+    charges: [
+      {
+        kind: 'anger',
+        label: '愤怒',
+        target: 'user',
+        targetLabel: '对TA',
+        intensity: 10,
+        tier: 'faint',
+        cause: '',
+        since: '2026-11-18T00:00:00.000Z',
+      },
+    ],
     warmth: 50,
     warmthCause: '',
     energy: 80,
@@ -1347,8 +1498,8 @@ test('情绪页：旧宿主投影里没有这个字段时，照常渲染并明�
     updatedAt: '2026-11-18T00:00:00.000Z',
     notice: '',
   })
-  assert.match(markup, /磨出来的敏感/)
-  assert.match(markup, /还没有哪一处被反复磨到/)
+  // 没有敏感记录时倍率就是 1.00，界面如实写出来，不装作"有过磨痕"。
+  assert.match(markup, /×1\.00/)
 })
 
 /* ---------------------------------------------------------------------------
@@ -1382,7 +1533,14 @@ async function renderMemoryPage(value) {
   }
   assert.equal(controller.getSnapshot().status, 'ready', '记忆页没在预期时间内读到文档')
   return {
-    markup: render(nodeRequire('react').createElement(client.MemoryPage, { t: translator(localeNamespaces), controller })),
+    // 标准模式：删除与解锁入口都在（沉浸模式下它们根本不渲染，见 client-mode.test.mjs）。
+    markup: render(
+      nodeRequire('react').createElement(client.MemoryPage, {
+        t: translator(localeNamespaces),
+        controller,
+        policy: client.policyOf('standard'),
+      }),
+    ),
     controller,
     written,
   }
@@ -1463,7 +1621,8 @@ test('记忆页：点「删掉」只写命令，不在这里动手（执行权�
   assert.equal(await controller.remove('a'), true)
   assert.equal(written.length, 1, '只写一次')
   assert.equal(written[0].ns, 'humanity-memory')
-  assert.deepEqual(written[0].section.request, { op: 'delete', id: 'a' })
+  // `value` 是命令载荷：删除与解锁用不到它（空串），实验模式写强度时才用。
+  assert.deepEqual(written[0].section.request, { op: 'delete', id: 'a', value: '' })
   assert.equal(controller.getSnapshot().doc.entries.length, 1, '命令送出去了，界面上的条目还在（等宿主真删完再重读）')
 })
 
@@ -1538,87 +1697,6 @@ test('记忆页：休眠时说"人格未封存"，不说"还没有记下什么"'
   assert.equal(markup.includes('还没有记下什么'), false, '休眠不是"没记"，是"还没开始"')
 })
 
-test('情绪页：比上次多/少的箭头（绿上红下）与磨痕的出处', async () => {
-  const markup = await renderEmotionPage({
-    charges: [
-      {
-        kind: 'joy',
-        label: '喜悦',
-        target: 'user',
-        targetLabel: '对TA',
-        intensity: 22,
-        tier: 'calm',
-        cause: '正合我意',
-        since: '2026-11-22T12:43:00.000Z',
-        delta: 6,
-        before: 16,
-      },
-      {
-        kind: 'sadness',
-        label: '悲伤',
-        target: 'self',
-        targetLabel: '对自己',
-        intensity: 12,
-        tier: 'calm',
-        cause: '没做到',
-        since: '2026-11-22T12:43:00.000Z',
-        delta: -3,
-        before: 15,
-      },
-      {
-        // 时间流逝导致的下降：上一次评估时是 22，现在只剩 4 —— 段要红、要覆盖 4%→22%。
-        kind: 'trust',
-        label: '信任',
-        target: 'user',
-        targetLabel: '对TA',
-        intensity: 4,
-        tier: 'calm',
-        cause: ' decays ',
-        since: '2026-11-22T12:00:00.000Z',
-        delta: 4,
-        before: 22,
-      },
-    ],
-    sensitivities: [
-      {
-        kind: 'anger',
-        label: '愤怒',
-        target: 'user',
-        targetLabel: '对TA',
-        level: 0.45,
-        cause: '被命令',
-        delta: 8,
-        at: '2026-11-22T12:40:00.000Z',
-      },
-    ],
-    warmth: 40,
-    warmthCause: '',
-    compositeLabel: '',
-    compositeParts: [],
-    perceived: '',
-    perceivedAt: '',
-    energy: 70,
-    energyLevel: 'fresh',
-    settledAt: '2026-11-22T12:43:00.000Z',
-    updatedAt: '2026-11-22T12:43:00.000Z',
-    notice: '',
-  })
-
-  // 箭头取消，改成轨道上的红绿段（用户 2026-11-22 定的语义）。
-  assert.equal(markup.includes('▲'), false, '不再画箭头')
-  assert.equal(markup.includes('▼'), false)
-  // 喜悦 22、上次评估前是 16 ⇒ 段从 16% 到 22%；悲伤 12、上次评估前是 15 ⇒ 段从 12% 到 15%。
-  assert.match(markup, /left:16%/)
-  assert.match(markup, /left:12%/)
-  // 信任：上次评估前是 22，现在只剩 4（时间流逝）⇒ 段从 4% 画到 22%，而且必须是红色。
-  assert.match(markup, /left:4%/)
-  assert.match(markup, /#3fb950|rgb\(63, ?185, ?80\)/i, '增长用绿')
-  assert.match(markup, /#f85149|rgb\(248, ?81, ?73\)/i, '削减/衰减用红')
-  // 磨痕也要说清"为什么敏感"。
-  assert.match(markup, /被命令/)
-  assert.match(markup, /45%/)
-})
-
 test('记忆命令：版本号撞车时自己重读再写，不把整页打成"读不到"', async () => {
   // 2026-11-23 真机：用户点"我要看"时页面里的版本号已经旧了（对话在中间更新过投影），
   // 宿主拒绝写入，整页变成「修订号对不上」。命令是"此刻的意图"，应该重读再试，而不是让用户重开。
@@ -1662,5 +1740,5 @@ test('记忆命令：版本号撞车时自己重读再写，不把整页打成"�
   const ok = await controller.reveal('mem-1')
   assert.equal(ok, true, '撞一次版本号之后要能自己写进去')
   assert.notEqual(controller.getSnapshot().status, 'failed', '一次点击不该把整页打成失败')
-  assert.deepEqual(document.request, { op: 'reveal', id: 'mem-1' })
+  assert.deepEqual(document.request, { op: 'reveal', id: 'mem-1', value: '' })
 })

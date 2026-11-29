@@ -64,6 +64,19 @@ export class MemoryWorkbenchController {
   }
 
   /**
+   * 实验模式：把一条记忆的强度直接写成指定值。
+   *
+   * 强度不是"存着的当前值"，而是 `基准 × 时间衰减`；宿主会同时挪动衰减起点
+   * （见 `section-runtime.setMemoryStrength`），所以填完不会下一次刷新就掉回去。
+   * @param id - 那条记忆。
+   * @param percent - 目标强度（0–100 的百分比）。
+   * @returns 是否成功把命令写出去。
+   */
+  async setStrength(id: string, percent: number): Promise<boolean> {
+    return this.command('strength', id, String(Math.round(percent)))
+  }
+
+  /**
    * 把一条命令写进命名空间（执行权在宿主，见 `section-runtime` 的 `consume`）。
    *
    * ### 为什么要"先重读、撞了再重读"
@@ -75,7 +88,7 @@ export class MemoryWorkbenchController {
    * 所以：写之前先重读一次拿最新版本；万一这中间又变了（对话与点击同时发生），再重读重试一次。
    * 重试仍然失败才报错 —— 一次点击失败不该把整页打成"读不到"。
    */
-  private async command(op: string, id: string): Promise<boolean> {
+  private async command(op: string, id: string, value = ''): Promise<boolean> {
     const channel = this.channel
     if (channel === undefined || typeof channel.replace !== 'function') return false
     try {
@@ -88,7 +101,7 @@ export class MemoryWorkbenchController {
         }
         const outcome = await channel.replace(
           MEMORY_NAMESPACE,
-          { ...this.state.doc, request: { op, id }, notice: '' },
+          { ...this.state.doc, request: { op, id, value }, notice: '' },
           this.revision,
         )
         if (outcome.ok) {

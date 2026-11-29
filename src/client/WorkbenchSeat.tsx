@@ -1,13 +1,13 @@
-import { createElement } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 
-import { HumanityWorkbench } from './HumanityWorkbench.js'
 import { NS } from './locales.js'
 import { PersonaBoundary } from './PersonaBoundary.js'
 import type { EmotionWorkbenchController } from './emotion-controller.js'
 import type { EvolutionWorkbenchController } from './evolution-controller.js'
 import type { MemoryWorkbenchController } from './memory-controller.js'
 import type { PersonaWorkbenchController } from './persona-controller.js'
+import type { SettingsWorkbenchController } from './settings-controller.js'
+import { Workbench } from './shell/Workbench.js'
 
 /** 槽位座位可能拿到的属性（可能缺 `t`，也可能带别的字段——不假设）。 */
 type SeatProps = Partial<PropsLocale<typeof NS>>
@@ -17,7 +17,7 @@ type SeatProps = Partial<PropsLocale<typeof NS>>
  *
  * 为什么要有它：`t` 由槽位宿主注入，正常情况下一定有；但**我们不该假设**——
  * 一旦宿主在某个别的视图里用别的座位渲染我们，`t` 就是 `undefined`，
- * 而 `t('persona.title')` 会当场抛 `t is not a function`，把整个 React 根带下去。
+ * 而 `t('page.overview')` 会当场抛 `t is not a function`，把整个 React 根带下去。
  * 显示键名难看，但**不会把用户的会话列表弄没**。
  */
 const fallbackTranslate = (key: string): string => String(key)
@@ -42,7 +42,7 @@ function FallbackNote({ kind }: { kind: 'broken' | 'unwired' }) {
  * 造一个"座位"组件：把控制器闭包进去，再交给槽位注册。
  *
  * 为什么不把控制器塞进槽位注册的 `inject` 面：`main` 槽位的注入面由布局插件定义，我们只能
- * 照它给的形状填；而这个座位只需要"多一个 prop"，闭包就是最小、最不依赖别人契约的做法。
+ * 照它给的形状填；而这个座位只需要"多几个 prop"，闭包就是最小、最不依赖别人契约的做法。
  * 座位本身不持有状态——状态在控制器里，`useSyncExternalStore` 负责把变化推给 React。
  *
  * 三道防线（每一项都对应一类真机会把外壳带崩的情形）：
@@ -52,6 +52,8 @@ function FallbackNote({ kind }: { kind: 'broken' | 'unwired' }) {
  * @param controller - 人格工作台控制器（由 `apply()` 在插件挂载时创建）。
  * @param emotion - 情绪工作台控制器（只读观察窗）。
  * @param memory - 记忆工作台控制器。
+ * @param evolution - 自主工作台控制器（她自己的时间）。
+ * @param settings - 设置工作台控制器（模式的唯一来源）。
  * @returns 可直接注册进 `main` 槽位的组件。
  */
 export function createWorkbenchSeat(
@@ -59,10 +61,13 @@ export function createWorkbenchSeat(
   emotion: EmotionWorkbenchController,
   memory: MemoryWorkbenchController,
   evolution: EvolutionWorkbenchController,
+  settings: SettingsWorkbenchController,
 ) {
   return function WorkbenchSeat(props: SeatProps) {
     const t = (typeof props?.t === 'function' ? props.t : fallbackTranslate) as PropsLocale<typeof NS>['t']
-    const unwired = [controller, emotion, memory, evolution].some((seat) => seat === undefined || seat === null)
+    const unwired = [controller, emotion, memory, evolution, settings].some(
+      (seat) => seat === undefined || seat === null,
+    )
     return (
       // `PersonaBoundary` 是**产品级防御**，不是排查用的脚手架：工作台里任何一次渲染抛错，
       // React 会把**整个根**卸载（真机现象：点会话 → 会话列表全没了）。边界把爆炸半径收到
@@ -71,7 +76,14 @@ export function createWorkbenchSeat(
         {unwired ? (
           <FallbackNote kind="unwired" />
         ) : (
-          <HumanityWorkbench t={t} controller={controller} emotion={emotion} memory={memory} evolution={evolution} />
+          <Workbench
+            t={t}
+            persona={controller}
+            emotion={emotion}
+            memory={memory}
+            evolution={evolution}
+            settings={settings}
+          />
         )}
       </PersonaBoundary>
     )

@@ -61,7 +61,7 @@ test('自进化页：状态、日记、作品都渲染出来', async () => {
   const controller = new client.EvolutionWorkbenchController()
   controller.attach(fakeChannel(BASE))
   await settle()
-  const html = render(nodeRequire('react').createElement(client.EvolutionPage, { t, controller }))
+  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard') }))
 
   assert.match(html, /workbench\.evolution\.today/)
   assert.match(html, /workbench\.evolution\.energy\.tired/, '精力 34 ⇒ 有点累那一档')
@@ -75,7 +75,7 @@ test('自进化页：没翻开的日记不给正文，翻开过的才给', async
   const controller = new client.EvolutionWorkbenchController()
   controller.attach(fakeChannel(BASE))
   await settle()
-  const html = render(nodeRequire('react').createElement(client.EvolutionPage, { t, controller }))
+  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard') }))
 
   assert.match(html, /2026-11-23/, '日期要显示（那天还没打开）')
   assert.ok(!html.includes('翻开就收不回去了'), '默认态不该出现确认提示')
@@ -93,7 +93,7 @@ test('自进化页：她自己整理的那块要看得见（队列 + 上次写�
     },
   }))
   await settle()
-  const html = render(nodeRequire('react').createElement(client.EvolutionPage, { t, controller }))
+  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard') }))
 
   assert.match(html, /workbench\.evolution\.grow\.title/)
   assert.match(html, /爱吃糖葫芦/, '攒着的候选要列出来')
@@ -118,7 +118,7 @@ test('自进化页：她留给你的那一块要看得见（待送 / 送过 / �
     },
   }))
   await settle()
-  const html = render(nodeRequire('react').createElement(client.EvolutionPage, { t, controller }))
+  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard') }))
 
   assert.match(html, /workbench\.evolution\.tell\.title/)
   assert.match(html, /还有一句想说/, '待送的那句要显示')
@@ -138,7 +138,7 @@ test('自进化页：候选队列每条带一个「删掉」', async () => {
     },
   }))
   await settle()
-  const html = render(nodeRequire('react').createElement(client.EvolutionPage, { t, controller }))
+  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard') }))
   assert.match(html, /workbench\.evolution\.grow\.drop/, '要有一个能删掉这一条的按钮')
 })
 
@@ -175,13 +175,15 @@ test('情绪页：参数写出来（只读，不当成可调）', async () => {
   })
   await settle()
   const html = render(nodeRequire('react').createElement(client.EmotionPage, { t, controller: emotion }))
-  assert.match(html, /emotion\.params\.title/)
-  assert.match(html, /emotion\.params\.floor/, '触发线要写出来')
+  // 0.10.17：那块单独的参数说明被收进了「此刻的情绪」标题旁的问号里 —— 参数仍然要写出来，
+  // 只是不再占正文版面。判据跟着挪到问号气泡里。
+  assert.match(html, /data-tooltip="[^"]*emotion\.params\.floor/, '触发线要在问号里写出来')
+  assert.doesNotMatch(html, /<h2[^>]*>emotion\.params\.title/, '参数不再单独占一块（那正是"乱"的来源之一）')
 })
 
 test('自进化页：读不到时如实说读不到，不编数字', async () => {
   const client = await loadClientBundle()
   const controller = new client.EvolutionWorkbenchController()
-  const html = render(nodeRequire('react').createElement(client.EvolutionPage, { t, controller }))
+  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard') }))
   assert.match(html, /workbench\.metric\.unavailable/)
 })

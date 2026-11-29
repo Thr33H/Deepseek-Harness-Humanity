@@ -13,9 +13,18 @@ import type { EmotionView } from '../host/emotion/view.js'
 /** 命名空间名（写在宿主 `section.ts`，两边必须逐字一致）。 */
 export const EMOTION_NAMESPACE = 'humanity-emotion'
 
-/** 命名空间里的文档（= 宿主投影的视图 + 一条状态提示）。 */
+/** 命名空间里的文档（= 宿主投影的视图 + 一条状态提示 + 一格命令槽）。 */
 export interface EmotionDocument extends EmotionView {
   notice: string
+  /** 命令槽（实验模式改强度用）；`op: ''` = 没有命令。 */
+  request: { op: string; value: string }
+  /**
+   * 情绪的时间线（最近 24 小时）。
+   *
+   * 每个点的 `values` 顺序与宿主 `EMOTION_KINDS` 一致；界面按下标取，
+   * 所以两边必须用同一个常量来源（这里直接 import 宿主的常量）。
+   */
+  history: { points: { at: string; values: number[] }[] }
 }
 
 /** 安全取字符串。 */
@@ -82,5 +91,25 @@ export function asEmotionDocument(value: unknown): EmotionDocument {
     settledAt: asString(raw.settledAt),
     updatedAt: asString(raw.updatedAt),
     notice: asString(raw.notice),
+    // 命令槽只读不写：界面从不读它，但形状要齐全（调试时看得见"有没有命令卡住"）。
+    request: {
+      op: asString((raw.request as Record<string, unknown> | undefined)?.op),
+      value: asString((raw.request as Record<string, unknown> | undefined)?.value),
+    },
+    // 时间线：形状不对就当作"没有历史"（界面画平线），绝不因它整页白屏。
+    history: {
+      points: (Array.isArray((raw.history as { points?: unknown } | undefined)?.points)
+        ? ((raw.history as { points: unknown[] }).points)
+        : []
+      )
+        .map((entry) => {
+          const item = (entry ?? {}) as Record<string, unknown>
+          const at = asString(item.at)
+          const values = Array.isArray(item.values) ? item.values : []
+          if (at === '') return undefined
+          return { at, values: values.map((value) => asNumber(value)) }
+        })
+        .filter((entry): entry is { at: string; values: number[] } => entry !== undefined),
+    },
   }
 }

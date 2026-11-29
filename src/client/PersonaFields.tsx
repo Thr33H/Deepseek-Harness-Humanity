@@ -28,7 +28,7 @@
  */
 import { Fragment } from 'react'
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
 import {
   addFormReady,
@@ -51,8 +51,12 @@ import {
   itemActions,
   itemGrid,
   itemList,
+  readOnlyValue,
   renameIssueText,
   textarea,
+  verticalHead,
+  verticalList,
+  verticalRow,
 } from './editor-styles.js'
 import { InfoHint } from './InfoHint.js'
 import type { PersonaWorkbenchController } from './persona-controller.js'
@@ -65,6 +69,14 @@ export interface FieldProps {
   controller: PersonaWorkbenchController
   disabled: boolean
   state: PersonaWorkbenchState
+  /**
+   * 模式锁定：当前模式不允许改这一项。
+   *
+   * 与 `disabled` 是**两件事**，不能合并：
+   * - `disabled` = 暂时不能改（正在保存 / 部署本身只读）⇒ 仍渲染控件，灰着，用户知道"这里能改"；
+   * - `locked` = 这个模式下**根本没有编辑这件事** ⇒ 控件整个不渲染，只显示值。
+   */
+  locked?: boolean
 }
 
 /**
@@ -183,6 +195,7 @@ function ActionsCell({
   itemId,
   renameable,
   deletable,
+  locked,
 }: {
   t: Translate
   controller: PersonaWorkbenchController
@@ -191,7 +204,13 @@ function ActionsCell({
   itemId: string
   renameable: boolean
   deletable: boolean
+  locked?: boolean
 }) {
+  // 模式锁定：这一格仍然渲染（网格三栏要对齐），但里面一个动作都没有 ——
+  // 「改名」「删除」在沉浸模式下是**不存在**，不是灰着。
+  if (locked === true) {
+    return <div data-persona-cell="actions" data-persona-actions={itemId} style={itemActions} />
+  }
   const form = state.renaming
   const renaming = renameable && form !== undefined && form.itemId === itemId
   const issue = renaming ? renameIssue(state.draft, itemId, form.name) : undefined
@@ -308,12 +327,26 @@ function RenameIssueBandIfAny({
   return <RenameIssueBand t={t} itemId={itemId} issue={issue} />
 }
 
-/** 底色里的一行（三栏）：名称格 + 内容格（输入框）+ 动作格。 */
+/** 底色"值"那一格的多行框：接近单行的高度起，右下角可以往下拖。 */
+const valueBox: CSSProperties = { ...textarea, minHeight: 38, padding: '6px 10px' }
+
+/**
+ * 底色里的一行（0.10.13 改成**纵向**）：名称在上（右侧带动作），输入框在下，字段之间用分割线。
+ *
+ * 为什么要换掉三栏：与「性格」那一块对齐 —— 那一块一直是"轴名在上、内容在下"。
+ * 两个块用两种排布，读起来像两组不相干的东西（用户 2026-11-29 指出）。
+ *
+ * 标记没变（`data-persona-item` / `-content` / `-actions`），所以"名称区没有输入框、
+ * 内容区才是输入框"这条老判据继续成立。
+ * @param props - 字典、控制器、可编辑性、快照与这一项的下标。
+ * @returns 一整块（名称行 + 输入框 + 可能有的确认带）。
+ */
 function IdentityFieldCells({
   t,
   controller,
   disabled,
   state,
+  locked,
   index,
 }: FieldProps & { index: number }) {
   const field = state.draft.identityCard.fields[index]
@@ -324,34 +357,48 @@ function IdentityFieldCells({
   const renameable = canRenameItem(state.draft, itemId)
 
   return (
-    <Fragment>
-      <NameCell
-        t={t}
-        controller={controller}
-        disabled={disabled}
-        state={state}
-        itemId={itemId}
-        name={field.key}
-        renameable={renameable}
-      />
-      <ContentCell name="value" itemId={itemId}>
-        <Input
-          value={field.value}
-          placeholder={t('persona.fieldValue')}
-          aria-label={field.key === '' ? t('persona.fieldValue') : field.key}
+    <div data-persona-item={itemId} style={verticalRow}>
+      <div style={verticalHead}>
+        <NameCell
+          t={t}
+          controller={controller}
           disabled={disabled}
-          onChange={(event) => controller.setIdentityValue(index, event.target.value)}
+          state={state}
+          itemId={itemId}
+          name={field.key}
+          renameable={renameable && locked !== true}
         />
+        <ActionsCell
+          t={t}
+          controller={controller}
+          disabled={disabled}
+          state={state}
+          itemId={itemId}
+          renameable={renameable}
+          deletable={deletable}
+          locked={locked}
+        />
+      </div>
+      <ContentCell name="value" itemId={itemId}>
+        {locked === true ? (
+          <span style={readOnlyValue}>{field.value === '' ? '—' : field.value}</span>
+        ) : (
+          /**
+           * 值这一格用**多行框**而不是单行输入（用户 2026-11-29：输入框固定死只有一行、无法缩放）。
+           * 底色的值本来就是自然语言（"人格偏好"常常一整段），单行框既看不全、也不能拉大。
+           * `minHeight` 压到接近单行的高度：短字段看起来跟输入框一样，需要时右下角可以往下拖。
+           */
+          <textarea
+            style={valueBox}
+            value={field.value}
+            rows={1}
+            placeholder={t('persona.fieldValue')}
+            aria-label={field.key === '' ? t('persona.fieldValue') : field.key}
+            disabled={disabled}
+            onChange={(event) => controller.setIdentityValue(index, event.target.value)}
+          />
+        )}
       </ContentCell>
-      <ActionsCell
-        t={t}
-        controller={controller}
-        disabled={disabled}
-        state={state}
-        itemId={itemId}
-        renameable={renameable}
-        deletable={deletable}
-      />
       {pending ? (
         <DeleteConfirm
           t={t}
@@ -362,7 +409,7 @@ function IdentityFieldCells({
         />
       ) : null}
       <RenameIssueBandIfAny t={t} state={state} itemId={itemId} />
-    </Fragment>
+    </div>
   )
 }
 
@@ -371,20 +418,28 @@ function IdentityFieldCells({
  * @param props - 字典、控制器、可编辑性与当前快照。
  * @returns 底色编辑区。
  */
-export function IdentityFields({ t, controller, disabled, state }: FieldProps) {
+export function IdentityFields({ t, controller, disabled, state, locked, except }: FieldProps & { except?: readonly string[] }) {
   const shared = { t, controller, disabled, state }
+  /** 排除掉已经被其它面板单独渲染的固定项（例如姓名/性别/主语言放在「基本信息」里）。 */
+  const skip = new Set(except ?? [])
   return (
-    <div style={itemList} data-persona-list="identity">
-      {state.draft.identityCard.fields.map((field, index) => (
-        <IdentityFieldCells key={`field-${index}`} {...shared} index={index} />
-      ))}
-      <AddEntry
-        {...shared}
-        kind="identity"
-        openLabel={t('persona.addField')}
-        nameLabel={t('persona.fieldKey')}
-        valueLabel={t('persona.fieldValue')}
-      />
+    <div style={verticalList} data-persona-list="identity">
+      {state.draft.identityCard.fields.map((field, index) =>
+        skip.has(field.key) ? null : (
+          <IdentityFieldCells key={`field-${index}`} {...shared} locked={locked} index={index} />
+        ),
+      )}
+      {/* 添加入口在只读模式下**不存在**：没有"能改"这件事，也就不该有"加一项"的按钮。 */}
+      {locked === true ? null : (
+        <AddEntry
+          {...shared}
+          disabled={disabled}
+          kind="identity"
+          openLabel={t('persona.addField')}
+          nameLabel={t('persona.fieldKey')}
+          valueLabel={t('persona.fieldValue')}
+        />
+      )}
     </div>
   )
 }
@@ -395,6 +450,7 @@ function MutableSectionCells({
   controller,
   disabled,
   state,
+  locked,
   section,
 }: FieldProps & { section: { title: string; items: string[] } }) {
   const itemId = sectionItemId(section.title)
@@ -413,17 +469,21 @@ function MutableSectionCells({
         itemId={itemId}
         name={section.title}
         locked={!deletable}
-        renameable={renameable}
+        renameable={renameable && locked !== true}
       />
       <ContentCell name="section" itemId={itemId}>
-        <textarea
-          style={textarea}
-          value={text}
-          placeholder={t('persona.emptyValue')}
-          disabled={disabled}
-          aria-label={section.title}
-          onChange={(event) => controller.setSectionText(section.title, event.target.value)}
-        />
+        {locked === true ? (
+          <span style={readOnlyValue}>{text === '' ? '—' : text}</span>
+        ) : (
+          <textarea
+            style={textarea}
+            value={text}
+            placeholder={t('persona.emptyValue')}
+            disabled={disabled}
+            aria-label={section.title}
+            onChange={(event) => controller.setSectionText(section.title, event.target.value)}
+          />
+        )}
       </ContentCell>
       <ActionsCell
         t={t}
@@ -433,6 +493,7 @@ function MutableSectionCells({
         itemId={itemId}
         renameable={renameable}
         deletable={deletable}
+        locked={locked}
       />
       {pending ? (
         <DeleteConfirm t={t} controller={controller} disabled={disabled} itemId={itemId} name={section.title} />
@@ -450,21 +511,24 @@ function MutableSectionCells({
  * @param props - 字典、控制器、可编辑性与当前快照。
  * @returns 信息编辑区。
  */
-export function MutableFields({ t, controller, disabled, state }: FieldProps) {
+export function MutableFields({ t, controller, disabled, state, locked }: FieldProps) {
   const shared = { t, controller, disabled, state }
   return (
     <div style={itemList} data-persona-list="section">
       {orderedSections(state.draft).map((section) => (
-        <MutableSectionCells key={section.title} {...shared} section={section} />
+        <MutableSectionCells key={section.title} {...shared} locked={locked} section={section} />
       ))}
-      <AddEntry
-        {...shared}
-        kind="section"
-        openLabel={t('persona.addSection')}
-        nameLabel={t('persona.sectionName')}
-        valueLabel={t('persona.sectionContent')}
-        multiline
-      />
+      {locked === true ? null : (
+        <AddEntry
+          {...shared}
+          disabled={disabled}
+          kind="section"
+          openLabel={t('persona.addSection')}
+          nameLabel={t('persona.sectionName')}
+          valueLabel={t('persona.sectionContent')}
+          multiline
+        />
+      )}
     </div>
   )
 }

@@ -8,6 +8,10 @@
 export const emotionZh = {
   'emotion.tab': '情绪',
   'emotion.title': '它此刻',
+  'emotion.now.title': '此刻的情绪',
+  'emotion.block.title': '情绪',
+  'emotion.sensitivityFactor': '磨出的敏感：×{factor} 倍（因为：{cause}）',
+  'emotion.sensitivityNone': '磨出的敏感：还没磨出来（×{factor} 倍）',
   'emotion.hint':
     '这里显示它现在的心情：由对话里发生的事推动，随时间自己退。'
     + '它只在「Humanity 沉浸」里生效；功能模式完全不读不写。'
@@ -66,6 +70,10 @@ export const emotionZh = {
 export const emotionEn = {
   'emotion.tab': 'Mood',
   'emotion.title': 'How it feels right now',
+  'emotion.now.title': 'Right now',
+  'emotion.block.title': 'Emotion',
+  'emotion.sensitivityFactor': 'Sensitivity: ×{factor} (because: {cause})',
+  'emotion.sensitivityNone': 'Sensitivity: not worn in yet (×{factor})',
   'emotion.hint':
     'What it is feeling **right now**: pushed by what happens in the conversation and decaying on its own over time. '
     + 'It only applies to the "Humanity Immersive" preset; the functional preset never reads or writes it. '

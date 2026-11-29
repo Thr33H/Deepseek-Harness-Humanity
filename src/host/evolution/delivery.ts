@@ -130,6 +130,29 @@ export async function ensureChannel(
 }
 
 /**
+ * 从系统任务表里挑出**她给你排的**那些。
+ *
+ * 三条判据缺一不可：
+ * 1. **投在她那个会话里** —— 系统里没有"谁建的"这个字段，但任务有"投到哪"。她建的一定投给她自己；
+ * 2. **有标题** —— 没标题的条目对用户没有任何意义（内部卡片的空壳）；
+ * 3. **不是她那三条固定通道** —— 醒来 / 写日记 / 主动找你是机制，不是她给你排的事。
+ * @param tasks - `catalog()` 返回的原始任务。
+ * @param sessionId - 她的房间会话 id（空串 = 她还没有会话，直接返回空）。
+ * @returns 给界面看的那几条。
+ */
+export function pickReminders(
+  tasks: readonly unknown[],
+  sessionId: string,
+): { title: string; at: string; kind: string }[] {
+  if (sessionId === '') return []
+  const channelTitles = new Set<string>(Object.values(CHANNEL_TITLES))
+  return tasks
+    .map((task) => taskFields(task))
+    .filter((field) => field.sessionId === sessionId && field.title !== '' && !channelTitles.has(field.title))
+    .map((field) => ({ title: field.title, at: field.scheduledAt, kind: field.kind }))
+}
+
+/**
  * 这个会话闲着吗（心跳的闸门用）。
  *
  * 先问 agent 自己（权威），问不到才退回"最近有没有动静"那份账本。

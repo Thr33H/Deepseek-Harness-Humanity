@@ -52,6 +52,14 @@ export const MemoryRecordSchema = z.object({
   strength: z.number().min(0).max(1),
   recalled: z.number().int().nonnegative().default(0),
   recalledAt: z.string().default(''),
+  /**
+   * 被"越过门槛查看"的时刻（空串 = 没被看过）。
+   *
+   * 为什么记在这条上、而不是另写一条记忆：查看是"这条秘密被打开过"的**属性**，
+   * 不是一件新发生的事。早先是给每次查看都写一条"TA 看了我那件我一直没说的事"，
+   * 结果是看一眼多一条、看两眼两条一样的（用户 2026-11-29 当场发现）。
+   */
+  openedAt: z.string().default(''),
   cost: z.number().min(0).max(1).default(DEFAULT_DISCLOSURE_COST),
   costWhy: z.string().default(''),
   tier: z.enum(MEMORY_TIERS).default('episode'),
