@@ -15,7 +15,6 @@ import {
   HUMANITY_PRESET_ID,
   functionalPlugins,
   immersivePlugins,
-  minimalPlugins,
 } from '../lib/presets.js'
 
 /**
@@ -84,13 +83,16 @@ test('她能写文件，但写这件事由 DSH 的沙箱兜住（只在她自己
   assert.notEqual(config.write, false, '沉浸式应当允许写（她的本子、她的作品）')
 })
 
-test('封存前她什么也写不了（只能读、只能搜）', () => {
-  const fs = minimalPlugins().find((entry) => entry.id === 'tool-fs')
-  assert.ok(fs, '未封存也要能读文件（她得先认识你）')
+test('沉浸预设从第一天起就是全套工具（不再分"未封存/已封存"两套）', () => {
+  const fs = immersivePlugins().find((entry) => entry.id === 'tool-fs')
+  assert.ok(fs, '沉浸预设必须有文件工具')
   const config = fs.config ?? {}
-  assert.equal(config.write, false)
-  assert.equal(config.edit, false)
-  assert.equal(config.applyPatch, false)
+  assert.notEqual(config.write, false, '2026-11-29：未封存也能写（初始化时她会把自己的东西写下来）')
+  assert.notEqual(config.edit, false)
+  assert.notEqual(config.applyPatch, false)
+  const names = immersivePlugins().map((entry) => String(entry.name))
+  assert.ok(names.some((name) => name.includes('dsh-tool-schedule')), '定时提醒从第一天起就在')
+  assert.ok(names.some((name) => name.includes('dsh-tool-web')), '联网从第一天起就在')
 })
 
 test('两套预设的 id 不许漂（房间与记忆都按这个 id 认人）', () => {

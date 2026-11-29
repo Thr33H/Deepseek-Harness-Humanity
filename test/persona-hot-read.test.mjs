@@ -74,7 +74,7 @@ test('Bug A 设置服务尚未就绪时：读到的是空文档、不注入，�
   // 注意：**文档本身**的 `initializedAt` 是空串，所以直接渲染会得到"人格尚未初始化"的引导语；
   // 真正决定"这一轮注不注入"的是注入 provider 的 `ready()` 闸（见下面两条接线用例与
   // prompt.ts 的 `PersonaPromptSource.ready`）—— 空文档不代表用户没初始化过，不能凭它指挥模型。
-  assert.match(renderPersonaPrompt(read, { enabled: true }), /你还没有名字/)
+  assert.match(renderPersonaPrompt(read, { enabled: true }), /你第一次醒来/)
 
   await ctx.fiber.dispose()
 })
@@ -95,7 +95,7 @@ test('Bug A（接线）：设置未就绪（ready=false）时，连"尚未初始
 
   const assembly = await ctx.systemPrompt.assemble({ agent, scope: agent })
   const text = seenText(assembly)
-  assert.doesNotMatch(text, /你还没有名字/, '未就绪 ⇒ 什么都不注入')
+  assert.doesNotMatch(text, /你第一次醒来/, '未就绪 ⇒ 什么都不注入')
   assert.equal(assembly.sections.find((section) => section.name === 'humanity:persona')?.text, '')
 
   dispose()

@@ -65,35 +65,42 @@ test('渲染：**未初始化**时注入"第一次见面"而不是空串（否�
   const text = renderPersonaPrompt(createDefaultPersona(), { enabled: true })
 
   assert.match(text, /# 第一次见面/)
-  assert.match(text, /你还没有名字/)
+  assert.match(text, /你第一次醒来/)
   assert.doesNotMatch(text, /姓名：/, '未初始化时没有可注入的身份字段')
 })
 
-test('渲染：见面这段只写"做什么"，不写成一步步的流程说明（用户 2026-11-14 定）', () => {
+test('渲染：见面这段只说"处境 + 要做的三件事"，不写成说明书（用户 2026-11-29 定）', () => {
   const text = renderPersonaPrompt(createDefaultPersona(), { enabled: true })
 
-  assert.match(text, /把它们分成两类/, '问题清单不写死：让模型看工具能收什么再自己分类')
-  assert.match(text, /一次问完/, '用户 2026-11-14：一次问全，不要挤牙膏')
-  assert.match(text, /你替他定一个合理的/, '没问到的由模型补全，不逐项确认')
-  assert.match(text, /Humanity 工作台/)
-  assert.match(text, /先回应/, '对方先说别的事：先回应，再自然提起')
-  assert.match(text, /不要承诺任何你现在做不到的事/)
-  assert.doesNotMatch(text, /场景 B/, '场景 B 已删')
-  assert.doesNotMatch(text, /判断方法/, '判断方法已删')
-  assert.doesNotMatch(text, /观察侧栏/, '不再让模型去看侧栏')
+  // 处境
+  assert.match(text, /你第一次醒来/, '先说清"第一次"')
+  assert.match(text, /一无所知/, '对自己和对方都不知道')
+  // 问什么由她自己挑：不写死问题清单
+  assert.match(text, /你自己挑/, '问哪些、先问哪句，交给她')
+  // 没提到的用工具去查：不让她空想，也不列能力清单
+  assert.match(text, /工具随你用/, '明确"可以自己去查"')
+  assert.match(text, /查得到就去查/, '查得到就别空想')
+  assert.doesNotMatch(text, /read \/ read_image|web_search|glob \/ grep/, '不再逐条列能力（2026-11-29 删）')
+  // 收尾：写下来、封存、只写自己
+  assert.match(text, /humanity_persona_init/, '收尾动作靠 init')
+  assert.match(text, /只有对方能改/, '封存的后果要交代')
+  assert.match(text, /只写你自己/, '初始化只记她自己')
+  assert.match(text, /先不写/, '对方的事先不记')
+  // 不写成流程说明
+  assert.doesNotMatch(text, /Humanity 工作台/, '不再交代去工作台改')
   assert.doesNotMatch(text, /^\d\. /m, '不写编号步骤：那读起来像说明书')
 })
 
-test('渲染：引导语里的两个工具名与真实注册的工具名一致（字面量不许漂）', () => {
-  assert.ok(INIT_TEXT.includes(PERSONA_INIT_TOOL))
-  assert.ok(INIT_TEXT.includes(PERSONA_UPDATE_TOOL))
+test('渲染：引导语只提 init 这一个工具名（初始化只记她自己）', () => {
+  assert.ok(INIT_TEXT.includes(PERSONA_INIT_TOOL), '写下来用 init')
+  assert.equal(INIT_TEXT.includes(PERSONA_UPDATE_TOOL), false, '2026-11-29：对方的事（称呼/关系）初始化时不记')
   assert.equal(INIT_TEXT.includes('humanity_remember'), false, '第一次见面的引导语也不教记忆（2026-11-22 拆开）')
 })
 
 test('渲染：初始化完成后自动切换成正常人格内容（引导语消失）', () => {
   const text = renderPersonaPrompt(filledPersona(), { enabled: true })
 
-  assert.doesNotMatch(text, /你还没有名字/)
+  assert.doesNotMatch(text, /你第一次醒来/)
   assert.match(text, /姓名：小安/)
 })
 
@@ -409,10 +416,11 @@ test('init 工具描述划清底色与信息（真机：AI 曾把称呼写进底
   for (const key of CORE_IDENTITY_KEYS) assert.ok(INIT_DESCRIPTION.includes(key), `描述里缺少核心字段「${key}」`)
 })
 
-test('引导语也区分两个层，并给出"称呼不放底色"的明确指令', () => {
-  assert.match(INIT_TEXT, /底色/)
-  assert.match(INIT_TEXT, /信息/)
-  assert.match(INIT_TEXT, /称呼\*\*不要\*\*放进底色|不要\*\*放进底色/)
+test('引导语只让她写自己：称呼与关系明确"先不写"（2026-11-29 定）', () => {
+  assert.match(INIT_TEXT, /只写你自己/, '初始化只记她自己')
+  assert.match(INIT_TEXT, /怎么称呼他/, '点明这类属于对方的事')
+  assert.match(INIT_TEXT, /先不写/, '明确先不记')
+  assert.doesNotMatch(INIT_TEXT, /humanity_persona_update/, '初始化不写信息层')
 })
 
 test('平台限制（已接受）：极简模式的 complete section 会吞掉我们注入的段', async () => {

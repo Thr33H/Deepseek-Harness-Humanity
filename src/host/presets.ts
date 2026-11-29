@@ -1,22 +1,25 @@
 /**
- * Humanity 自己的 agent 预设。封存前只有一个（极简），封存后有两个（沉浸 / 功能）。
+ * Humanity 自己的 agent 预设：**一套内容，从第一天起就不变**。
+ *
+ * ### 为什么不再有"封存前/封存后"两份内容（用户 2026-11-29 定）
+ * 原来是：未封存时 `humanity` 只给只读工具，封存后换成能读能写的另一套。
+ * 代价来自宿主的硬规矩：`agent-preset-registry` 只允许**首轮之前**换预设
+ * （`select()` 在会话开过一轮后抛 `agent-preset/locked`）—— 换内容之后，
+ * 已经跑过的会话就永远留在旧清单上，重启恢复时那条路又补挂不上（真机 2026-11-28/29：
+ * 她房间有整轮只剩宿主级工具，"read / write 全报 unknown tool"）。
+ *
+ * 现在：`humanity` 只注册一次、内容永不变（全套工具都在）。"第一次见面"与"正式人格"
+ * 的差别**只落在提示词上**（未初始化时注入 `uninitializedPrompt`，封存后注入人格段），
+ * 提示词是每轮现算的，不需要动预设。
+ *
+ * ### 两个预设的分工
+ * - **Humanity 沉浸**：陪伴。能读能写、能联网、能定时提醒、能把自己的东西递到对方面前。
+ * - **Humanity 功能**：带着人设去干活 —— 命令、代码、技能、Office 等工类工具全开。
+ *   它只在**封存之后**注册：没有身份之前，"带着人设去干活"这件事还不成立。
  *
  * ### 为什么用代码注册，而不是写进 `cordis.patch.yml`
- * 预设要随"人格是否已封存"出现：封存前只该有 `humanity`（极简内容），封存后才该出现
- * `humanity-functional`。YAML 补丁是静态的；注册表提供 `register → unregister`，
- * 于是这件事是纯内存动作，不动任何配置文件。
- *
- * ### 为什么 `humanity` 的 id 不变、只换内容
- * `agent-preset-registry` 只允许**首轮之前**换预设（`select()` 在会话开过一轮后抛
- * `agent-preset/locked`）。而"第一次见面"这件事本身就发生在对话里 —— 所以正在进行的那个
- * 会话**永远**留在它开始时的清单上，这恰好是我们想要的：见面那次只需要读文件与搜索。
- * 新会话会绑定到新内容：旧 generation 只要还有会话用着就不会被回收（`users > 0`），
- * 所以换内容不会打断任何人。
- *
- * ### 两个预设的分工（用户 2026-11-14 定）
- * - **Humanity 沉浸**：能读能搜，封存后再加写文件 / 时间 / 定时提醒。工具清单锁死。
- * - **Humanity 功能**：带着人设去干活 —— 命令、代码、技能、Office、子代理之外的工作类工具全开。
- *   它只在**封存之后**注册：没有身份之前不该能干活。
+ * 功能预设要随"人格是否已封存"出现/消失。YAML 补丁是静态的；注册表提供
+ * `register → unregister`，于是这件事是纯内存动作，不动任何配置文件。
  *
  * ### 插件清单从哪来
  * 包名与配置**逐个核对自** DSH 0.2.2-rc.3 的实际合成配置（`dsh --profile web --dump-config`），
@@ -75,18 +78,14 @@ const COMPACTION_GROUP: Entry = {
   ],
 }
 
-/** 两套清单共用的取内容部分。 */
-function contentOnly(readOnly: boolean): Entry[] {
+/** 取内容的几件工具（读写都在里面）。 */
+function contentOnly(): Entry[] {
   return [
     // 前缀交给 humanity 的身份层处理；这里显式置空，避免 preset 自带那句"coding agent"。
     // 后缀也要清空：它的默认内容是"工作目录事实"（模板里用了 {{cwd}}），而这个 DSH 版本的提示词装配
     // 只注册 provider/model —— 留着它每一轮都会报 unknown prompt variable，整轮失败（真机 2026-11-26）。
     { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: '' } },
-    {
-      id: 'tool-fs',
-      name: '@deepseek-ai/dsh-tool-fs',
-      config: readOnly ? { write: false, edit: false, applyPatch: false } : {},
-    },
+    { id: 'tool-fs', name: '@deepseek-ai/dsh-tool-fs', config: {} },
     { id: 'tool-fs-search', name: '@deepseek-ai/dsh-tool-fs-search', config: { sampleOverCapGlobResults: false } },
     { id: 'tool-web', name: '@deepseek-ai/dsh-tool-web', config: { fetch: true } },
     // 不用 tool-ask-user（2026-11-15 用户裁定）：「弹出一个提问框」会把对话切成办手续，
@@ -94,15 +93,10 @@ function contentOnly(readOnly: boolean): Entry[] {
   ]
 }
 
-/** 未封存：只能取内容，别的什么也做不了。 */
-export function minimalPlugins(): Entry[] {
-  return [...contentOnly(true), COMPACTION_GROUP]
-}
-
-/** 已封存：在取内容之上打开"写"、时间与定时提醒。 */
+/** Humanity 沉浸：读、写、联网、时间、定时提醒、递东西给对方。 */
 export function immersivePlugins(): Entry[] {
   return [
-    ...contentOnly(false),
+    ...contentOnly(),
     { id: 'time-context', name: '@deepseek-ai/dsh-time-context' },
     { id: 'tool-schedule', name: '@deepseek-ai/dsh-tool-schedule' },
     { id: 'present', name: '@deepseek-ai/dsh-tool-present' },
@@ -168,11 +162,8 @@ export interface PresetHandle {
   dispose(): void
 }
 
-/** 当前注册的是哪一套（`undefined` = 没注册上）。 */
-type Mode = 'minimal' | 'immersive'
-
 /**
- * 装配预设切换。
+ * 装配预设注册。
  * @param ctx - 宿主上下文。
  * @param log - 日志门面。
  * @param sealed - 人格是否已封存（现读，不缓存）。
@@ -228,34 +219,32 @@ export function installPresets(ctx: Context, log: Log, sealed: () => boolean): P
  * @param sealed - 人格是否已封存（现读）。
  */
 function createSwitcher(log: Log, registry: PresetRegistry, sealed: () => boolean): PresetHandle {
-  let content: Mode | undefined
+  /** `humanity` 注册过没有。它只注册一次：内容永不变，也就没有"换内容"这条路。 */
+  let main = false
   let functional = false
   let unregisterMain: (() => Promise<void>) | undefined
   let unregisterFunctional: (() => Promise<void>) | undefined
   let disposed = false
   let queue: Promise<void> = Promise.resolve()
 
-  /** 注册（或换内容）`humanity` 这一个预设。 */
-  const applyMain = async (mode: Mode): Promise<void> => {
-    // 先注销旧的：同一 id 重复注册会被注册表直接拒绝（Duplicate agent preset）。
-    if (unregisterMain !== undefined) {
-      const stop = unregisterMain
-      unregisterMain = undefined
-      await stop()
-    }
-    if (disposed) return
+  /**
+   * 注册 `humanity`（只一次）。
+   *
+   * 为什么不再"换内容"：宿主的预设只在**会话首轮之前**可换，换过之后已跑过的会话
+   * 就固定在旧清单上，重启恢复时又补挂不上（真机 2026-11-28/29 的"整轮只剩宿主级工具"）。
+   * 内容永不变，就没有这条路可走错；"第一次见面还是正式人格"改由提示词决定。
+   */
+  const applyMain = async (): Promise<void> => {
+    if (main || disposed) return
     unregisterMain = await registry.register({
       id: HUMANITY_PRESET_ID,
       name: HUMANITY_PRESET_NAME,
-      description:
-        mode === 'minimal'
-          ? '第一次见面：只能读文件、搜索与提问。给出名字与性格之前，做不了别的事。'
-          : '沉浸式陪伴：能读能写、能联网、能定时提醒。',
+      description: '沉浸式陪伴：能读能写、能联网、能定时提醒。',
       order: 0,
-      plugins: mode === 'minimal' ? minimalPlugins() : immersivePlugins(),
+      plugins: immersivePlugins(),
     })
-    content = mode
-    log.info(`预设已注册：${HUMANITY_PRESET_NAME}（${mode === 'minimal' ? '极简' : '沉浸'}）`)
+    main = true
+    log.info(`预设已注册：${HUMANITY_PRESET_NAME}`)
   }
 
   /** 封存后才有功能预设：没有身份之前不该能干活。 */
@@ -282,23 +271,19 @@ function createSwitcher(log: Log, registry: PresetRegistry, sealed: () => boolea
   }
 
   const applyState = async (wantSealed: boolean): Promise<void> => {
-    const want: Mode = wantSealed ? 'immersive' : 'minimal'
-    if (want !== content) await applyMain(want)
+    await applyMain()
     await applyFunctional(wantSealed)
   }
 
   const sync = (): void => {
     if (disposed) return
     const wantSealed = sealed()
-    // ⚠️ 必须显式比"想要的内容形态"，不能拿 `content === 'immersive'` 当代理：
-    // 首次启动时 `content` 还是 undefined，那样写会判成"已经是未封存态"而直接返回,
-    // 结果一个预设都不注册（2026-11-14 真机：列表里只剩内置四套，且没有任何报错）。
-    const want: Mode = wantSealed ? 'immersive' : 'minimal'
-    if (want === content && wantSealed === functional) return
+    // 主预设只要注册过就不再动；功能预设跟着封存状态走。
+    if (main && wantSealed === functional) return
     queue = queue
       .then(() => applyState(wantSealed))
       .catch((error: unknown) =>
-        reportBootFailure(log, `预设切换失败（保持上一套清单）：${describeError(error)}`, error),
+        reportBootFailure(log, `预设注册失败（保持现有清单）：${describeError(error)}`, error),
       )
   }
 
