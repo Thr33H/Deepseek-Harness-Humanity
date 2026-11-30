@@ -66,6 +66,3 @@ export const IconChevronDown = resolveIcon('IconChevronDown')
 export const IconChevronRight = resolveIcon('IconChevronRight')
 /** 侧栏面板图标（个性化）。 */
 export const IconPersonalization = resolveIcon('IconPersonalization')
-
-/** 候选里允许"本版不存在"的全部名字（审计测试据此放行，别在别处再抄一份）。 */
-export const CANDIDATE_NAMES: readonly string[] = Object.values(ICON_CANDIDATES).flat()

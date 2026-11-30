@@ -37,18 +37,79 @@ export const titleRow: CSSProperties = {
   gap: 12,
 }
 
+/**
+ * 排版分级：**全套界面只用这六级**（用户 2026-11-30：字号与粗细要有统一区分）。
+ *
+ * 之前每个页面自己写 `fontSize: 13` / `'0.9em'` / `12`，同一层意思在不同页面上
+ * 大小不一，扫过去是花的。这里定死六档，各页只许引用、不许再写裸数字：
+ *
+ * | 用途 | 字号 | 粗细 | 颜色 |
+ * |---|---|---|---|
+ * | 页面标题 | 22 | 600 | 主 |
+ * | 区块标题（卡片） | 14 | 600 | 主 |
+ * | 小节标题（卡片内） | 13 | 600 | 主 |
+ * | 正文 | 13 | 400 | 主 |
+ * | 数值 | 13 | 600 | 主（等宽数字） |
+ * | 次要文字（原因、单位、来源） | 12 | 400 | 次 |
+ * | 提示与空态 | 12 | 400 | 三级 |
+ *
+ * 数值单独一档是因为**数字要对齐**：`tabular-nums` 比"看起来粗一点"更影响可读性。
+ */
+export const type = {
+  /** 页面主标题（外壳用）。 */
+  pageTitle: {
+    margin: 0,
+    fontSize: 22,
+    fontWeight: 600,
+    letterSpacing: '0.01em',
+  } as CSSProperties,
+  /** 区块标题：一张卡片的标题。 */
+  blockTitle: {
+    fontSize: 16,
+    fontWeight: 600,
+    lineHeight: 1.4,
+    color: 'var(--dsw-alias-label-primary)',
+  } as CSSProperties,
+  /** 小节标题：同一个卡片内部的分组名。 */
+  subTitle: {
+    fontSize: 13,
+    fontWeight: 600,
+    color: 'var(--dsw-alias-label-primary)',
+  } as CSSProperties,
+  /** 正文。 */
+  body: {
+    fontSize: 13,
+    lineHeight: 1.6,
+    color: 'var(--dsw-alias-label-primary)',
+  } as CSSProperties,
+  /** 数值：等宽数字，不会因为位数变化而左右跳。 */
+  value: {
+    fontSize: 13,
+    fontWeight: 600,
+    fontVariantNumeric: 'tabular-nums',
+    color: 'var(--dsw-alias-label-primary)',
+  } as CSSProperties,
+  /** 次要文字：原因、单位、来源这类"没有也能读"的信息。 */
+  note: {
+    fontSize: 12,
+    lineHeight: 1.5,
+    color: 'var(--dsw-alias-label-secondary)',
+  } as CSSProperties,
+  /** 提示与空态："还没有…"，比次要文字再淡一级。 */
+  empty: {
+    fontSize: 12,
+    lineHeight: 1.5,
+    color: 'var(--dsw-alias-label-tertiary)',
+  } as CSSProperties,
+} as const
+
 /** 页面主标题。 */
-export const title: CSSProperties = {
-  margin: 0,
-  fontSize: 22,
-  fontWeight: 600,
-  letterSpacing: '0.01em',
-}
+export const title: CSSProperties = type.pageTitle
 
 /** 标题下的一句说明。 */
 export const subtitle: CSSProperties = {
+  ...type.note,
   margin: '8px 0 0',
-  color: 'var(--dsw-alias-label-secondary)',
 }
 
 /** 一块内容面板：细边框 + 卡片底色，与 DSH 的层叠关系一致。 */
@@ -62,10 +123,8 @@ export const panel: CSSProperties = {
 
 /** 面板内的小标题。 */
 export const panelTitle: CSSProperties = {
+  ...type.blockTitle,
   margin: '0 0 8px',
-  fontSize: 14,
-  fontWeight: 600,
-  color: 'var(--dsw-alias-label-primary)',
 }
 
 /**
@@ -81,38 +140,7 @@ export const headingWithHint: CSSProperties = {
 /** 字段下方的辅助说明（次要字号）。 */
 export const hint: CSSProperties = {
   margin: 0,
-  color: 'var(--dsw-alias-label-secondary)',
-}
-
-/**
- * 独立功能开关的一行（0.10.16 去掉外框）。
- *
- * 原来套了一个带边框的小卡片，理由是"与人格编辑区视觉分隔"。但这一行现在排在
- * 「你的底色」卡片内部、字段之前，外面已经有卡片边框了 —— 再套一层等于框里套框
- * （用户 2026-11-29：把那个框取消掉）。
- */
-export const toggleRow: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: 16,
-  padding: '4px 0',
-}
-
-/** 开关卡片左侧的文案块（标签 + 一句说明）。 */
-export const toggleText: CSSProperties = {
-  display: 'flex',
-  flexDirection: 'column',
-  gap: 2,
-}
-
-/** 开关卡片右侧的状态文字（已开启 / 已关闭 / 保存中）。 */
-export const toggleState: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 8,
-  color: 'var(--dsw-alias-label-secondary)',
-  fontSize: '0.9em',
+  ...type.note,
 }
 
 /**
@@ -121,8 +149,7 @@ export const toggleState: CSSProperties = {
  * 为什么是 7 列固定网格而不是自适应：内容列固定 880px，七张卡各约 118px 排得下；
  * 写成自适应在窄视口会折行，出现"最后一张单独一行"的参差。
  */
-export const navBar: CSSProperties = {
-  display: 'flex',
+export const navBar: CSSProperties = {  display: 'flex',
   alignItems: 'center',
   gap: 16,
   marginTop: 24,
@@ -136,3 +163,18 @@ export const navGrid: CSSProperties = {
   flex: 1,
   minWidth: 0,
 }
+
+/**
+ * 一行工具条（搜索框 + 下拉 + 翻页）。
+ *
+ * 记忆页与作品栏共用这一套：两处各写一遍必然一个好看一个难看
+ * （用户 2026-11-30：「你做的搜索、筛选啥的组件没有记忆做的好看，好像是无样式的」）。
+ */
+export const toolbar: CSSProperties = {
+  display: 'flex',
+  gap: 8,
+  alignItems: 'center',
+  flexWrap: 'wrap',
+  margin: '10px 0 6px',
+}
+

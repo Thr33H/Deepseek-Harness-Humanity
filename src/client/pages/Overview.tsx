@@ -20,7 +20,14 @@ import type { EmotionWorkbenchController } from '../emotion-controller.js'
 import type { EvolutionWorkbenchController } from '../evolution-controller.js'
 import { InfoHint } from '../InfoHint.js'
 import { NS } from '../locales.js'
-import { metricLabelSmall, metricList, metricRow, metricValueStrong } from '../metric-styles.js'
+import {
+  metricLabelSmall,
+  metricList,
+  metricRow,
+  metricRowBlock,
+  metricValueBlock,
+  metricValueStrong,
+} from '../metric-styles.js'
 import type { MemoryWorkbenchController } from '../memory-controller.js'
 import type { PersonaWorkbenchController } from '../persona-controller.js'
 import { headingWithHint, panel, panelTitle } from '../styles.js'
@@ -51,6 +58,8 @@ interface Metric {
   label: string
   value: string
   hint?: string
+  /** 这一行是**一整段话**（如"她留的话"）：名称一行、内容另起一行占满整宽。 */
+  block?: boolean
 }
 
 /**
@@ -59,12 +68,24 @@ interface Metric {
  * @returns 一行。
  */
 function MetricRow({ t, metric }: { t: PropsLocale<typeof NS>['t']; metric: Metric }) {
+  const label = (
+    <dt style={{ ...metricLabelSmall, ...headingWithHint }}>
+      {metric.label}
+      {metric.hint === undefined ? null : <InfoHint label={metric.hint} />}
+    </dt>
+  )
+  // 整段话那一档：名称一行、内容另起一行。硬塞进右半边会被压成四五行碎句。
+  if (metric.block === true) {
+    return (
+      <div style={metricRowBlock} data-overview-metric={metric.key}>
+        {label}
+        <dd style={metricValueBlock}>{metric.value}</dd>
+      </div>
+    )
+  }
   return (
     <div style={metricRow} data-overview-metric={metric.key}>
-      <dt style={{ ...metricLabelSmall, ...headingWithHint }}>
-        {metric.label}
-        {metric.hint === undefined ? null : <InfoHint label={metric.hint} />}
-      </dt>
+      {label}
       <dd style={metricValueStrong}>{metric.value}</dd>
     </div>
   )
@@ -221,6 +242,8 @@ export function OverviewPage({ t, persona, emotion, memory, evolution, birthday 
       label: t('overview.tell'),
       value: pending === '' ? t('overview.tellEmpty') : pending,
       hint: t('overview.tellHint'),
+      // 这一行是一整段话（她留下的原话），走"名称一行、内容下一行"的排法。
+      block: true,
     },
   ]
 
@@ -234,8 +257,9 @@ export function OverviewPage({ t, persona, emotion, memory, evolution, birthday 
       value: memoryReady
         ? t('overview.memoryValue', {
             count: String(memoryDoc.stats.total),
-            publicCount: String(memoryDoc.stats.public),
-            privateCount: String(memoryDoc.stats.private),
+            // 兜底 0：旧宿主投影里没有这两个字段时，宁可说"公开 0"也不要印一个 `undefined`。
+            publicCount: String(memoryDoc.stats.public ?? 0),
+            privateCount: String(memoryDoc.stats.private ?? 0),
           })
         : unavailable,
       hint: t('overview.memoryHint'),

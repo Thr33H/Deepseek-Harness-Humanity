@@ -112,58 +112,6 @@ function saveTransfer(transfer: { name: string; mime: string; base64: string }):
   }
 
   /**
-   * 改「一天最多醒几次」。
-   *
-   * 写的是套件配置（`humanity` 命名空间的 `modules.evolution`）；宿主若拒绝，会以通知形式说明原因。
-   * @param value - 0–24 的整数。
-   * @returns 命令是否写出去。
-   */
-  async setWakeCap(value: number): Promise<boolean> {
-    const channel = this.channel
-    if (channel === undefined) return false
-    try {
-      await this.load({ quiet: true })
-      const outcome = await channel.replace(
-        EVOLUTION_NAMESPACE,
-        { ...this.state.doc, request: { op: 'cap', value: String(value) }, notice: '' },
-        this.revision,
-      )
-      if (outcome.ok) this.revision = (outcome.value as { value?: { revision?: number } } | undefined)?.value?.revision ?? this.revision
-      await this.load({ quiet: true })
-      return outcome.ok === true
-    } catch {
-      return false
-    }
-  }
-
-  /**
-   * 改「她的房间」。
-   *
-   * 写的是套件配置（`humanity` 命名空间的 `modules.evolution.room`）；**不在这里开会话** ——
-   * 搬家要牵动闹钟与状态，那是宿主排程那一步的事。宿主要是拒绝，会以通知形式说明原因。
-   * @param value - 名字（不带斜杠）或完整路径；空串 = 回到老位置。
-   * @returns 命令是否写出去。
-   */
-  async setRoom(value: string): Promise<boolean> {
-    const channel = this.channel
-    if (channel === undefined) return false
-    try {
-      await this.load({ quiet: true })
-      const outcome = await channel.replace(
-        EVOLUTION_NAMESPACE,
-        { ...this.state.doc, request: { op: 'room', value }, notice: '' },
-        this.revision,
-      )
-      if (outcome.ok) this.revision = (outcome.value as { value?: { revision?: number } } | undefined)?.value?.revision ?? this.revision
-      if (outcome.ok !== true) return false
-      await this.load({ quiet: true })
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  /**
    * 从她的候选队列里删掉一条。
    *
    * 客户端只写命令；宿主决定能不能删，并把结果写回通知（与"翻开日记""改次数上限"同一条路）。

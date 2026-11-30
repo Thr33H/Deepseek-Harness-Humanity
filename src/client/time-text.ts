@@ -21,16 +21,3 @@ export function stamp(iso: string): string {
   const date = new Date(at)
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
-
-/**
- * 时刻 → `MM-DD`（只要日期时用）。
- * @param iso - ISO 8601 时刻。
- * @returns 显示用文字。
- */
-export function dayStamp(iso: string): string {
-  if (iso === '') return '—'
-  const at = Date.parse(iso)
-  if (!Number.isFinite(at)) return '—'
-  const date = new Date(at)
-  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-}

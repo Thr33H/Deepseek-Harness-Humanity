@@ -1,6 +1,3 @@
-import type { CSSProperties } from 'react'
-import { useSyncExternalStore } from 'react'
-
 import { IconPersonalization } from './icons.js'
 
 /**
@@ -50,56 +47,4 @@ export function HumanityPanelIcon({ size }: HumanityPanelIconProps) {
   // 两版都没有时用自带字形，而不是把 `undefined` 交给 React（React #130）。
   const Icon = IconPersonalization ?? FallbackGlyph
   return <Icon size={typeof size === 'number' && Number.isFinite(size) ? size : 16} />
-}
-
-/**
- * 待确认红点（P-042）。
- *
- * `sidebar.panellist` 的槽位契约**没有徽标字段**（entry 只有 id/order/label，owner props 只有
- * size/active——编译 `dsh-client-ui-sidebar/lib/client.js:346-352` 实证），所以红点画在
- * **我们自己注册的图标组件内部**：包一层相对定位的 span，右上角一个纯色圆点。
- * 不扩槽位契约、不碰外壳 DOM。
- */
-const badgeWrap: CSSProperties = { position: 'relative', display: 'inline-flex' }
-const badgeDot: CSSProperties = {
-  position: 'absolute',
-  top: -2,
-  right: -3,
-  width: 7,
-  height: 7,
-  borderRadius: '50%',
-  background: 'var(--dsw-alias-status-error, #e5484d)',
-}
-
-/** 红点版图标的属性：字形属性 + 一个"待确认数量"的外部存储订阅面。 */
-export interface HumanityPanelBadgeProps extends HumanityPanelIconProps {
-  /** 订阅计数变化（控制器 `subscribe`）。 */
-  subscribe(listener: () => void): () => void
-  /** 读当前待确认总数（必须是稳定原始值：`useSyncExternalStore` 的快照契约）。 */
-  getCount(): number
-}
-
-/** 内层：真正用 hook 的字形（订阅面已确认是函数才会被渲染，hook 顺序稳定）。 */
-function BadgeGlyph({ size, subscribe, getCount }: HumanityPanelBadgeProps) {
-  const count = useSyncExternalStore(subscribe, getCount, getCount)
-  return (
-    <span style={badgeWrap}>
-      <HumanityPanelIcon size={size} />
-      {count > 0 ? <span style={badgeDot} /> : null}
-    </span>
-  )
-}
-
-/**
- * 带待确认红点的侧栏字形。
- *
- * 订阅面缺失/坏形状时退化成普通图标（不画点、不抛）：这是**外壳级**组件，
- * 它崩掉的代价是整个侧栏，比少个红点严重得多。
- * @param props - 字形属性 + 计数订阅面。
- */
-export function HumanityPanelIconWithBadge(props: HumanityPanelBadgeProps) {
-  if (typeof props?.subscribe !== 'function' || typeof props?.getCount !== 'function') {
-    return <HumanityPanelIcon size={props?.size} />
-  }
-  return <BadgeGlyph {...props} />
 }

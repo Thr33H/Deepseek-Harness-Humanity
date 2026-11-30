@@ -11,7 +11,6 @@
  */
 import { Button, Tag } from '@deepseek-ai/dsh-client-ui-primitives'
 
-import { IndependentJudgmentRow } from './IndependentJudgmentRow.js'
 import { InfoHint } from './InfoHint.js'
 import type { ModePolicy } from './mode.js'
 import { IdentityFields, MutableFields } from './PersonaFields.js'
@@ -85,19 +84,30 @@ export function IdentityCardEditor({ t, controller, state, policy }: CardProps) 
           <CardSaveButton t={t} controller={controller} state={state} policy={policy} enabled={policy.identityEdit} />
         ) : null}
         <InfoHint label={t('persona.identityHint')} />
+        {/*
+          独立判断的开关**不在这里**：它属于"调参"，已经搬到设置页的人格栏
+          （用户 2026-11-30：前面的页面只查，设置页才改）。这里只在标题行**靠右**报一句开/关，
+          不给控件、也不写"去哪儿改"（那属于设置页自己的事）。
+        */}
+        <span
+          style={{
+            marginLeft: 'auto',
+            fontSize: 12,
+            fontWeight: 400,
+            color: 'var(--dsw-alias-label-secondary)',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          {t('persona.independentJudgment')}
+          {'：'}
+          <strong style={{ color: 'var(--dsw-alias-label-primary)' }}>
+            {sealed && state.independentJudgment
+              ? t('persona.independentJudgmentOn')
+              : t('persona.independentJudgmentOff')}
+          </strong>
+        </span>
       </h2>
 
-      <IndependentJudgmentRow
-        t={t}
-        // 显示与可拨性跟随**生效态**：封存前独立判断段不注入，开关显示关且禁用。
-        checked={sealed && state.independentJudgment}
-        disabled={
-          state.independentJudgmentSaving || !state.writable || !sealed || !policy.independentJudgment
-        }
-        saving={state.independentJudgmentSaving}
-        sealed={sealed}
-        onChange={(next) => void controller.setIndependentJudgment(next)}
-      />
       {/* 这里**不画** `<hr>`：字段块自己带 `border-top`，两者叠在一起就是两条线（用户 2026-11-29 指出）。 */}
 
       <IdentityFields

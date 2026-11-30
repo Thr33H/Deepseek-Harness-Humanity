@@ -55,19 +55,68 @@ const BASE = {
 /** 词典：直接回键名，断言看的是结构不是文案。 */
 const t = (key) => String(key)
 const settle = () => new Promise((resolve) => setTimeout(resolve, 10))
+/** 渲染自主页的某一个子标签（0.10.29 起这一页分成了四个标签，一次只画一块）。 */
+const renderTab = async (client, controller, tab) =>
+  render(
+    nodeRequire('react').createElement(client.AutonomyPage, {
+      t,
+      controller,
+      policy: client.policyOf('standard'),
+      initialTab: tab,
+    }),
+  )
 
 test('自进化页：状态、日记、作品都渲染出来', async () => {
   const client = await loadClientBundle()
   const controller = new client.EvolutionWorkbenchController()
   controller.attach(fakeChannel(BASE))
   await settle()
-  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard') }))
 
-  assert.match(html, /workbench\.evolution\.today/)
-  assert.match(html, /workbench\.evolution\.energy\.tired/, '精力 34 ⇒ 有点累那一档')
-  assert.match(html, /workbench\.evolution\.wakesValue/, '要显示今天几次与上限')
-  assert.match(html, /note\.md/, '作品要列出来')
-  assert.match(html, /把潮汐那笔账查清楚/, '她自己攒的事要看得见')
+  const now = await renderTab(client, controller, 'now')
+  assert.match(now, /workbench\.evolution\.today/)
+  assert.match(now, /workbench\.evolution\.energy\.tired/, '精力 34 ⇒ 有点累那一档')
+  assert.match(now, /workbench\.evolution\.wakesValue/, '要显示今天几次与上限')
+
+  const works = await renderTab(client, controller, 'works')
+  assert.match(works, /note\.md/, '作品要列出来')
+
+  const todos = await renderTab(client, controller, 'todos')
+  assert.match(todos, /把潮汐那笔账查清楚/, '她自己攒的事要看得见')
+
+  // 反面：标签是**分开画**的 —— 在"此刻"这一屏里不该看到作品列表。
+  assert.doesNotMatch(now, /note\.md/, '"此刻"这一屏不该混进作品')
+})
+
+test('自进化页：子标签把内容分开，一次只画一份（用户要的"点着看"）', async () => {
+  const client = await loadClientBundle()
+  const controller = new client.EvolutionWorkbenchController()
+  controller.attach(fakeChannel(BASE))
+  await settle()
+
+  const now = await renderTab(client, controller, 'now')
+  const diary = await renderTab(client, controller, 'diary')
+  const todos = await renderTab(client, controller, 'todos')
+  const works = await renderTab(client, controller, 'works')
+
+  // 三个标签的按钮永远都在（否则用户不知道能切）。
+  for (const html of [now, diary, todos, works]) {
+    for (const key of ['autonomy.tab.now', 'autonomy.tab.todos', 'autonomy.tab.diary', 'autonomy.tab.works']) {
+      assert.match(html, new RegExp(key.replace(/\./g, '\\.')), `缺标签 ${key}`)
+    }
+  }
+  // 各自装的东西不串台。
+  assert.match(now, /workbench\.evolution\.today/)
+  assert.doesNotMatch(now, /workbench\.evolution\.diary\.title/)
+  assert.match(diary, /workbench\.evolution\.diary\.title/)
+  assert.doesNotMatch(diary, /workbench\.evolution\.grow\.title/)
+  assert.match(todos, /workbench\.evolution\.grow\.title/)
+  assert.doesNotMatch(todos, /workbench\.evolution\.works\.title/)
+  assert.match(works, /workbench\.evolution\.works\.title/)
+  assert.match(works, /workbench\.evolution\.room\.title/, '房间归"作品"栏（都是她名下的东西）')
+  // 「留言」并进了"此刻"（0.10.31：原来独立的"对你说"标签太单薄，取消了）。
+  assert.match(now, /workbench\.evolution\.tell\.title/)
+  // 「今天的账」用户看过之后觉得不需要，已删除 —— 这里钉住"别再回来"。
+  assert.doesNotMatch(now, /autonomy\.ledger\.title/, '今天的账已经删掉')
 })
 
 test('自进化页：没翻开的日记不给正文，翻开过的才给', async () => {
@@ -75,11 +124,16 @@ test('自进化页：没翻开的日记不给正文，翻开过的才给', async
   const controller = new client.EvolutionWorkbenchController()
   controller.attach(fakeChannel(BASE))
   await settle()
-  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard') }))
+  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard'), initialTab: 'diary' }))
 
   assert.match(html, /2026-11-23/, '日期要显示（那天还没打开）')
   assert.ok(!html.includes('翻开就收不回去了'), '默认态不该出现确认提示')
-  assert.match(html, /今天我去查了潮汐的事/, '打开过的那篇才显示正文')
+  // 0.10.38：正文改成**弹窗**看，页面上不再直接铺开（用户：「查看日记变弹窗、要带格式」）。
+  // 所以这里钉两件事：打开过的那篇有「查看」入口，正文本身不出现在列表里。
+  assert.match(html, /workbench\.evolution\.diary\.view/, '打开过的那篇要有「查看」入口')
+  assert.ok(!html.includes('今天我去查了潮汐的事'), '正文不在列表里直接出现，要看要点开弹窗')
+  // 锁：没打开的那篇明说锁着。
+  assert.match(html, /workbench\.evolution\.diary\.locked/)
 })
 
 test('自进化页：她自己整理的那块要看得见（队列 + 上次写了什么）', async () => {
@@ -93,7 +147,7 @@ test('自进化页：她自己整理的那块要看得见（队列 + 上次写�
     },
   }))
   await settle()
-  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard') }))
+  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard'), initialTab: 'todos' }))
 
   assert.match(html, /workbench\.evolution\.grow\.title/)
   assert.match(html, /爱吃糖葫芦/, '攒着的候选要列出来')
@@ -118,12 +172,15 @@ test('自进化页：她留给你的那一块要看得见（待送 / 送过 / �
     },
   }))
   await settle()
-  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard') }))
+  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard'), initialTab: 'now' }))
 
   assert.match(html, /workbench\.evolution\.tell\.title/)
   assert.match(html, /还有一句想说/, '待送的那句要显示')
   assert.match(html, /昨天我找过你/, '上一次说的话要显示')
-  assert.match(html, /note\.md/, '附带给他看的东西要显示')
+  // 这一条以前写的是 `/note\.md/` —— 那是**别的块**（作品列表）里的文件名，不是这里渲染出来的东西：
+  // 字典是"回键名"，`withWork` 的 `{name}` 占位符从来不会被替换，所以那条断言其实一直靠误中通过。
+  // 现在改成检查"附带东西"那条分支确实走了（`withWork` 只在 lastShow/pendingShow 非空时出现）。
+  assert.match(html, /workbench\.evolution\.tell\.withWork/, '附带给他看的东西要显示')
   assert.match(html, /workbench\.evolution\.tell\.unread/, '没看过的要标出来')
 })
 
@@ -138,8 +195,91 @@ test('自进化页：候选队列每条带一个「删掉」', async () => {
     },
   }))
   await settle()
-  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard') }))
+  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard'), initialTab: 'todos' }))
   assert.match(html, /workbench\.evolution\.grow\.drop/, '要有一个能删掉这一条的按钮')
+})
+
+test('作品栏：搜索与类型筛选（大小写、空格、类型分支都对）', async () => {
+  const client = await loadClientBundle()
+  const works = [
+    { name: 'Alpha.md', kind: 'text', size: 1, updatedAt: '', preview: '' },
+    { name: 'beta.md', kind: 'text', size: 1, updatedAt: '', preview: '' },
+    { name: 'Picture.PNG', kind: 'image', size: 1, updatedAt: '', preview: '' },
+  ]
+  // 搜索：不分大小写、忽略两端空格。
+  assert.deepEqual(
+    client.filterWorks(works, '  alpha ', 'all').map((item) => item.name),
+    ['Alpha.md'],
+    '搜索要不分大小写、忽略空格',
+  )
+  assert.deepEqual(
+    client.filterWorks(works, '', 'text').map((item) => item.name),
+    ['Alpha.md', 'beta.md'],
+    '类型筛选：只留文本',
+  )
+  // 反面：`other` 必须把文本排除干净 —— 写成 `!== 'text'` 而不是"包含 image"，
+  // 以后多出别的类型（音频、表格）也不会漏。
+  assert.deepEqual(
+    client.filterWorks(works, '', 'other').map((item) => item.name),
+    ['Picture.PNG'],
+  )
+  assert.equal(client.filterWorks(works, 'zzz', 'all').length, 0, '搜不到就是空，不要回退成全量')
+})
+
+test('作品栏：一页只画 10 条，翻页与总数写在界面上', async () => {
+  const client = await loadClientBundle()
+  const controller = new client.EvolutionWorkbenchController()
+  const many = Array.from({ length: 15 }, (_, index) => ({
+    name: `file-${String(index + 1).padStart(2, '0')}.md`,
+    kind: 'text',
+    size: 1024,
+    updatedAt: '2026-11-30T00:00:00.000Z',
+    preview: '',
+  }))
+  controller.attach(fakeChannel({ ...BASE, works: many }))
+  await settle()
+  const html = render(nodeRequire('react').createElement(client.AutonomyPage, { t, controller, policy: client.policyOf('standard'), initialTab: 'works' }))
+
+  assert.match(html, /file-01\.md/, '第一页要有第 1 个')
+  assert.match(html, /file-10\.md/, '第一页要有第 10 个')
+  assert.doesNotMatch(html, /file-11\.md/, '第 11 个在第二页，不该出现')
+  // 页码：15 条、每页 10 ⇒ 2 页。字典回键名，所以断言键本身。
+  assert.match(html, /workbench\.evolution\.works\.page/)
+  assert.match(html, /workbench\.evolution\.works\.summary/)
+})
+
+test('日记：关键词只搜已翻开的正文，日期范围按天夹取', async () => {
+  const client = await loadClientBundle()
+  const items = [
+    { date: '2026-11-29', opened: true, text: '今天查了潮汐的事', openedAt: '', noticedAt: '' },
+    { date: '2026-11-30', opened: false, text: '', openedAt: '', noticedAt: '' },
+  ]
+  // 关键词命中已翻开的那篇。
+  assert.deepEqual(
+    client.filterDiaries(items, '潮汐', '', '').map((item) => item.date),
+    ['2026-11-29'],
+  )
+  // 反面：没翻开的那篇正文是空的，任何关键词都不该命中它（否则"命中与否"就泄露了正文）。
+  assert.deepEqual(client.filterDiaries(items, '潮汐', '', '').length, 1)
+  assert.deepEqual(client.filterDiaries(items, '', '', '').length, 2, '不填条件就是全部')
+  // 日期范围：两端都含当天。
+  assert.deepEqual(
+    client.filterDiaries(items, '', '2026-11-30', '').map((item) => item.date),
+    ['2026-11-30'],
+  )
+  assert.deepEqual(
+    client.filterDiaries(items, '', '', '2026-11-29').map((item) => item.date),
+    ['2026-11-29'],
+  )
+  // 排序：默认新的在前。
+  assert.deepEqual(
+    client.sortDiaries(items, 'newest').map((item) => item.date),
+    ['2026-11-30', '2026-11-29'],
+  )
+  assert.deepEqual(
+    client.sortDiaries(items, 'oldest').map((item) => item.date),
+    ['2026-11-29', '2026-11-30'],
+  )
 })
 
 test('情绪页：参数写出来（只读，不当成可调）', async () => {

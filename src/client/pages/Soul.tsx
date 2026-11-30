@@ -15,6 +15,7 @@ import { Input } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { CSSProperties } from 'react'
 
 import { CharacterCardEditor } from '../CharacterCard.js'
+import { DateField } from '../DateField.js'
 import { InfoHint } from '../InfoHint.js'
 import { NS } from '../locales.js'
 import { policyOf, type ModePolicy } from '../mode.js'
@@ -22,7 +23,7 @@ import { IdentityCardEditor } from '../PersonaCards.js'
 import { isDirty } from '../persona-document.js'
 import type { PersonaWorkbenchController } from '../persona-controller.js'
 import { EditorFooter, IssueNotices, StatusNotice } from '../PersonaIssues.js'
-import { panel, panelTitle } from '../styles.js'
+import { panel, panelTitle, type as typography } from '../styles.js'
 import { usePersonaWorkbench } from '../use-persona-workbench.js'
 
 /** 灵魂页属性。 */
@@ -102,28 +103,7 @@ export function ageOf(birthIso: string, now: Date): { years: number; months: num
 const cell: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 4 }
 
 /** 一格的标签。 */
-const cellLabel: CSSProperties = { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' }
-
-/**
- * 原生日期输入（浏览器自带的日历选择器）。
- *
- * 为什么不用官方 `Input`：那个原语不渲染日历，只是一个文本框 —— 用户要的是"点开挑一天"。
- * 配色沿用 DSH 的令牌，避免在暗色主题下蹦出一块白框。
- */
-const dateInput: CSSProperties = {
-  boxSizing: 'border-box',
-  // 与上面那一格（性别 / 语言）的输入框左右对齐：占满整格，不再缩成一个小框。
-  flex: 1,
-  minWidth: 0,
-  padding: '6px 10px',
-  borderRadius: 8,
-  border: '0.5px solid var(--dsw-alias-border-l4)',
-  background: 'var(--dsw-alias-bg-layer-1)',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
-  fontSize: 13,
-  colorScheme: 'dark',
-}
+const cellLabel: CSSProperties = { ...typography.note }
 
 /**
  * 第一部分：**基本信息**（固定四项：姓名 / 性别 / 年龄 / 语言）。
@@ -182,8 +162,9 @@ function FixedInfoPanel({
             </div>
           )
         })}
-        {/* 生日：只显示日期本身（用户 2026-11-29：年龄改成生日、只显示日期），
-            改期用浏览器自带的日历选择器，不再手打字符串。 */}
+        {/* 生日：只显示日期本身（用户 2026-11-29：年龄改成生日、只显示日期）。
+            改期用自绘月历（见 `DateField`）—— 浏览器原生的那块面板改不了样式，
+            在暗色页面上会蹦出一块白底蓝选的日历。 */}
         <div style={cell}>
           <span style={cellLabel}>{t('soul.birthday')}</span>
           {onBirthday === undefined ? (
@@ -192,15 +173,7 @@ function FixedInfoPanel({
             </span>
           ) : (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <input
-                type="date"
-                style={dateInput}
-                value={birthday}
-                aria-label={t('soul.birthday')}
-                // 选完直接写（日历只在真正的日期上触发 change）；清空 = 回到按封存时刻算。
-                onChange={(event) => onBirthday(event.target.value)}
-              />
-              <InfoHint label={t('soul.birthdayHint')} />
+              <DateField value={birthday} label={t('soul.birthday')} onChange={onBirthday} />
             </div>
           )}
         </div>

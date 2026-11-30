@@ -159,7 +159,7 @@ export const textarea: CSSProperties = {
   background: 'var(--dsw-alias-bg-layer-1)',
   color: 'var(--dsw-alias-label-primary)',
   font: 'inherit',
-  fontSize: 14,
+  fontSize: 13,
   lineHeight: 1.5,
   resize: 'vertical',
 }
@@ -211,18 +211,6 @@ export const issuePath: CSSProperties = {
   fontFamily: 'var(--dsw-font-family-mono, monospace)',
   fontSize: 12,
   color: 'var(--dsw-alias-label-tertiary, var(--dsw-alias-label-secondary))',
-}
-
-/**
- * 卡片内部的横向分隔线（底色里"开关 / 字段"之间那条）。
- *
- * 用 `hr` + 主题边框色，而不是给某一块加 `border-bottom`：分隔线属于"两块内容之间"，
- * 不属于任何一块；这样两块各自怎么改都不会把线弄丢或重复。
- */
-export const divider: CSSProperties = {
-  margin: '14px 0',
-  border: 'none',
-  borderTop: '1px solid var(--dsw-alias-border-l2)',
 }
 
 /**

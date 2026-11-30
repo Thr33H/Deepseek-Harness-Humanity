@@ -59,7 +59,6 @@ export interface ModePolicy {
   /** 改每轮记忆带进对话几条。 */
   memoryInject: boolean
   /** 拨独立判断开关。 */
-  independentJudgment: boolean
   /** 改其余高级项（历史保留天数、记忆衰减、醒来间隔）。 */
   advanced: boolean
   /** 切换模式本身。**任何模式下都必须可写**：全锁的话切进去就出不来。 */
@@ -85,7 +84,6 @@ function policy(open: Partial<ModePolicy>): ModePolicy {
     room: false,
     wakes: false,
     memoryInject: false,
-    independentJudgment: false,
     advanced: false,
     switchMode: true,
   }
@@ -100,7 +98,6 @@ const POLICIES: Readonly<Record<WorkbenchMode, ModePolicy>> = {
     room: true,
     wakes: true,
     memoryInject: true,
-    independentJudgment: true,
   }),
   /** 标准：与 0.9.x 的可编辑范围一致（性格只能改理由，记忆能删能看，日记能翻）。 */
   standard: policy({
@@ -117,7 +114,6 @@ const POLICIES: Readonly<Record<WorkbenchMode, ModePolicy>> = {
     room: true,
     wakes: true,
     memoryInject: true,
-    independentJudgment: true,
     advanced: true,
   }),
   /** 实验：在标准之上，连算出来的中间值也能直接写。 */
@@ -138,7 +134,6 @@ const POLICIES: Readonly<Record<WorkbenchMode, ModePolicy>> = {
     room: true,
     wakes: true,
     memoryInject: true,
-    independentJudgment: true,
     advanced: true,
   }),
 }

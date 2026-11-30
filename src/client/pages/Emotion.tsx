@@ -10,6 +10,7 @@
  * 2. 顶部那段"这一页是什么"的说明收进标题旁的问号，不占版面。
  * @module deepseek-harness-humanity/client/pages/Emotion
  */
+import { Input } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { useEffect, useSyncExternalStore } from 'react'
 
@@ -27,10 +28,10 @@ import {
 } from '../../host/emotion/constants.js'
 import { historySlotOf, HISTORY_WINDOW_MS } from '../../host/emotion/history.js'
 import type { EmotionWorkbenchController } from '../emotion-controller.js'
-import { InfoHint } from '../InfoHint.js'
+import { FactorHint, InfoHint } from '../InfoHint.js'
 import { NS } from '../locales.js'
 import { policyOf, type ModePolicy } from '../mode.js'
-import { headingWithHint, hint, panel, panelTitle, subtitle } from '../styles.js'
+import { headingWithHint, hint, panel, panelTitle, subtitle, type as typography } from '../styles.js'
 
 /** 情绪页属性。 */
 export interface EmotionPageProps extends PropsLocale<typeof NS> {
@@ -69,14 +70,13 @@ const chargeBlock = {
 
 
 
-/** 次要文字。 */
+/** 次要文字（原因、多久、档位）。 */
 const meta = {
   margin: '4px 0 0',
-  color: 'var(--dsw-alias-label-secondary)',
-  fontSize: '0.9em',
+  ...typography.note,
 } as const
 
-/** 一条情绪的标题行：名称 · 原因 · 值 · 档位 · 问号，一行排开。 */
+/** 一条情绪的标题行：名称 · 原因 · 值 · 档位 · 敏感倍率，一行排开。 */
 const chargeLine = {
   display: 'flex',
   alignItems: 'center',
@@ -250,7 +250,7 @@ interface TargetSeries {
 /**
  * 一种情绪（8 个格子之一）：
  *
- * 第一行：名称（取最重的那条对象）+ 原因 + 值 + 档位 + 问号；
+ * 第一行：名称（取最重的那条对象）+ 原因 + 值 + 档位 + 敏感倍率；
  * 第二行：三条线的图例（颜色 · 对象 · 当前值）；
  * 第三行：曲线图。
  *
@@ -264,9 +264,10 @@ function EmotionRow({
   now,
   editable,
   onSet,
+  onSensitivity,
   series,
   points,
-  sensitivityHint,
+  sensitivity,
 }: {
   t: EmotionPageProps['t']
   kindLabel: string
@@ -274,10 +275,12 @@ function EmotionRow({
   now: number
   editable: boolean
   onSet(target: string, value: number): void
+  /** 改这一格的敏感水平（0–1）——实验模式下由倍率输入框折算过来。 */
+  onSensitivity(target: string, level: number): void
   series: TargetSeries[]
   /** 这一整页共用的采样点（横轴对所有格子一致）。 */
   points: readonly { at: string; values: number[] }[]
-  sensitivityHint: string
+  sensitivity: { factor: string; hint: string; muted: boolean }
 }) {
   const absent = main === undefined || main.intensity <= 0
   const cur = main === undefined ? 0 : Math.max(0, Math.min(100, main.intensity))
@@ -296,7 +299,7 @@ function EmotionRow({
         </span>
         <span style={{ fontSize: 13, fontVariantNumeric: 'tabular-nums', minWidth: 56, textAlign: 'right' }}>
           {editable && main !== undefined ? (
-            <input
+            <Input
               type="number"
               min={0}
               max={100}
@@ -322,7 +325,20 @@ function EmotionRow({
         <span style={{ ...meta, margin: 0, minWidth: 40 }}>
           {absent ? '' : t(TIER_KEYS[main!.tier as keyof typeof TIER_KEYS] ?? 'emotion.tier.calm')}
         </span>
-        <InfoHint label={sensitivityHint} />
+        <FactorHint
+          factor={sensitivity.factor}
+          label={sensitivity.hint}
+          muted={sensitivity.muted}
+          editable={editable}
+          {...(editable && main !== undefined
+            ? {
+                onCommit: (next: number) => {
+                  // 界面给的是**倍率**，宿主存的是**水平**（0–1）：在这里换算，用户不用心算。
+                  onSensitivity(main.target, (next - 1) / SENSITIVITY_MAX_BOOST)
+                },
+              }
+            : {})}
+        />
       </div>
       {/* 图例：颜色 · 冲谁 · 此刻多少。没有值得画的线也留着，让人知道这图本该有三条。 */}
       <div style={{ ...meta, margin: '6px 0 0', display: 'flex', gap: 14, flexWrap: 'wrap' }}>
@@ -397,24 +413,34 @@ export function EmotionPage({ t, controller, policy = policyOf('immersive') }: E
   if (document === undefined) return null
 
   /**
-   * 这一条情绪问号里要写什么：这颗敏感被磨到多高、为什么被磨。
+   * 这一条情绪的"磨出来的敏感"：倍率写在格子上，原因留给悬停。
    *
    * 倍率 = `1 + 0.5 × 水平`（上限 1.5 倍），与宿主 `sensitivity.ts` 里的算法一致 ——
    * 那个加成直接乘进下一次评估的力度，所以界面上给出的必须是同一个数。
    * @param charge - 这一格最重的那条（没有就传 `undefined`）。
-   * @returns 问号气泡里的整句话。
+   * @returns 倍率文字、悬停说明、以及"还没磨出来"的标记。
    */
-  const sensitivityHintOf = (charge: EmotionChargeView | undefined): string => {
+  const sensitivityOf = (charge: EmotionChargeView | undefined): {
+    factor: string
+    hint: string
+    muted: boolean
+  } => {
     const entry =
       charge === undefined
         ? undefined
         : document.sensitivities.find((item) => item.kind === charge.kind && item.target === charge.target)
     const factor = (1 + SENSITIVITY_MAX_BOOST * (entry?.level ?? 0)).toFixed(2)
-    if (entry === undefined) return t('emotion.sensitivityNone', { factor })
-    return t('emotion.sensitivityFactor', {
-      factor,
-      cause: entry.cause === '' ? t('emotion.noCause') : entry.cause,
-    })
+    if (entry === undefined) {
+      return { factor: `×${factor}`, hint: t('emotion.sensitivityNone', { factor }), muted: true }
+    }
+    return {
+      factor: `×${factor}`,
+      hint: t('emotion.sensitivityFactor', {
+        factor,
+        cause: entry.cause === '' ? t('emotion.noCause') : entry.cause,
+      }),
+      muted: false,
+    }
   }
 
   /**
@@ -484,7 +510,7 @@ export function EmotionPage({ t, controller, policy = policyOf('immersive') }: E
         {policy.stateValues ? (
           <div style={{ ...meta, display: 'flex', alignItems: 'center', gap: 8 }}>
             <span>{t('emotion.setValue')}</span>
-            <input
+            <Input
               type="number"
               min={0}
               max={100}
@@ -550,9 +576,12 @@ export function EmotionPage({ t, controller, policy = policyOf('immersive') }: E
                 onSet={(target, value) => {
                   void controller.setCharge(kind, target, value)
                 }}
+                onSensitivity={(target, level) => {
+                  void controller.setSensitivity(kind, target, level)
+                }}
                 series={series}
                 points={chartPoints}
-                sensitivityHint={sensitivityHintOf(main)}
+                sensitivity={sensitivityOf(main)}
               />
             )
           })

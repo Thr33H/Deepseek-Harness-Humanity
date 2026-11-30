@@ -16,6 +16,7 @@
  * - **实验**：范围与当前值都放开。这一档存在的意义就是"直接调参"，所以不再假装它们不可动。
  * @module deepseek-harness-humanity/client/CharacterCard
  */
+import { Input } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { CSSProperties } from 'react'
 
 import { CHARACTER_AXES, CHARACTER_AXIS_TEXT } from '../host/persona/constants.js'
@@ -151,7 +152,7 @@ function UnitInput({ label, value, disabled, onCommit }: {
   onCommit(next: number): void
 }) {
   return (
-    <input
+    <Input
       type="number"
       step="0.01"
       min={0}

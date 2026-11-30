@@ -83,6 +83,12 @@ export const pagesZh = {
     + '「你是谁」的档案（姓名、职业、生日、家人）系统里还没有专门的地方放。',
 
   // ── 自主：她给你排的事 ────────────────────────────────────────────────────
+  'autonomy.now.title': '她此刻',
+  'autonomy.tab.nav': '自主的分区',
+  'autonomy.tab.now': '此刻',
+  'autonomy.tab.todos': '待办',
+  'autonomy.tab.diary': '日记',
+  'autonomy.tab.works': '作品',
   'autonomy.reminders.title': '她给你排的事',
   'autonomy.reminders.hint': '她自己用定时任务建出来的提醒（比如提醒你吃药）。她自己那三条固定通道——醒来、写日记、主动找你——不算在这里，那是机制。',
   'autonomy.reminders.empty': '她还没给你排过事。',
@@ -90,8 +96,11 @@ export const pagesZh = {
   'emotion.setValue': '直接填',
   'memory.strength': '强度',
   // ── 设置 ──────────────────────────────────────────────────────────────────
-  'settings.mode.title': '模式',
-  'settings.mode.hint': '决定这一整块界面能改什么。任何模式下都能切回来。',
+  'settings.global.title': '全局',  'settings.identity.title': '身份',
+  'settings.identity.empty': '身份相关的东西以后放这里（先占个位置）。',
+  'settings.emotion.empty': '这个模块没有别的可调项。',
+  'settings.ready': '改完立刻生效。',
+  'settings.mode.title': '模式',  'settings.mode.hint': '决定这一整块界面能改什么。任何模式下都能切回来。',
   'settings.time.title': '时间基准',
   'settings.time.auto': '时区自动跟随浏览器',
   'settings.time.autoHint': '开：每次网页对话时按你浏览器的时区校准。关：用下面填的固定时区。',
@@ -211,6 +220,12 @@ export const pagesEn = {
     'This page currently holds "how she gets along with you" (form of address, speaking style, boundaries, relationship). '
     + 'There is no dedicated place yet for "who you are" (name, job, birthday, family).',
 
+  'autonomy.now.title': 'Right now',
+  'autonomy.tab.nav': 'Sections of autonomy',
+  'autonomy.tab.now': 'Right now',
+  'autonomy.tab.todos': 'To do',
+  'autonomy.tab.diary': 'Diary',
+  'autonomy.tab.works': 'Works',
   'autonomy.reminders.title': 'Things she scheduled for you',
   'autonomy.reminders.hint': 'Reminders she created with scheduled tasks (e.g. telling you to take medicine). Her own three channels (waking, diary, reaching out) are not listed — those are mechanism.',
   'autonomy.reminders.empty': 'She has not scheduled anything for you yet.',
@@ -218,6 +233,11 @@ export const pagesEn = {
   'emotion.setValue': 'Set it',
   'memory.strength': 'Strength',
 
+  'settings.global.title': 'General',
+  'settings.identity.title': 'Identity',
+  'settings.identity.empty': 'Identity-related settings will live here (placeholder for now).',
+  'settings.emotion.empty': 'Nothing else to tune in this module.',
+  'settings.ready': 'Changes apply immediately.',
   'settings.mode.title': 'Mode',
   'settings.mode.hint': 'Decides what this workbench lets you change. You can always switch back.',
   'settings.time.title': 'Time base',

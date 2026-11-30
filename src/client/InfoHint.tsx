@@ -9,7 +9,7 @@
  * 提示内容同时写进 `aria-label`：读屏用户不必悬停也能听到同一句话。
  * @module deepseek-harness-humanity/client/info-hint
  */
-import { Button, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { TooltipSide } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { CSSProperties } from 'react'
 
@@ -50,6 +50,88 @@ export function InfoHint({ label, side = 'top', delayMs = 0 }: InfoHintProps) {
         {/* 图标跨版本解析（见 icons.ts）：两版都没有时退回文字问号，绝不让 undefined 进 JSX（React #130）。 */}
         {IconQuestion ? <IconQuestion size={14} /> : <span aria-hidden>?</span>}
       </Button>
+    </Tooltip>
+  )
+}
+
+/** 倍率文字的样式：等宽数字，光标提示"这里有解释"。 */
+const factorText: CSSProperties = {
+  fontVariantNumeric: 'tabular-nums',
+  fontSize: 12,
+  cursor: 'help',
+  whiteSpace: 'nowrap',
+}
+
+/**
+ * 「×1.30」：把一颗敏感的放大倍数直接写在条目上，悬停才说原因（用户 2026-11-30）。
+ *
+ * 为什么不继续用圆圈问号：问号只表示"这里有点东西"，**值本身要展开一次才知道**。
+ * 而这一栏真正想看的就是"这颗敏感被磨到几倍了"——那就把数字摊在外面，原因留给悬停。
+ *
+ * 可写模式下（实验模式）它变成一个**直接填倍率**的小输入框：看到的是 1.30，改的也是 1.30，
+ * 不用在"倍率"和"水平"之间心算（内部换算成水平交给宿主）。
+ * @param props - 倍率文字、悬停时的原因、"还没磨出来"的淡色标记，以及可写模式下的提交回调。
+ */
+export function FactorHint({
+  factor,
+  label,
+  muted,
+  side = 'top',
+  editable = false,
+  disabled = false,
+  onCommit,
+}: {
+  /** 要显示的文字，如 `×1.30`。 */
+  factor: string
+  /** 悬停 / 读屏时的整句话。 */
+  label: string
+  /** `true` = 这一处还没被磨过（淡色显示，不抢眼）。 */
+  muted?: boolean
+  side?: TooltipSide
+  /** 实验模式：允许直接改这颗敏感的倍率。 */
+  editable?: boolean
+  disabled?: boolean
+  /** 提交新的倍率（如 `1.45`）；由调用方换算成敏感水平。 */
+  onCommit?(factor: number): void
+}) {
+  /** 倍率文字（`×1.30` → `1.30`）。 */
+  const numeric = Number(factor.replace('×', ''))
+  if (editable && onCommit !== undefined) {
+    return (
+      <Tooltip label={label} side={side} delayMs={0} maxWidth={360}>
+        <Input
+          type="number"
+          min={1}
+          max={1.5}
+          step={0.01}
+          style={{ ...factorText, width: 64, textAlign: 'right' }}
+          defaultValue={Number.isFinite(numeric) ? numeric.toFixed(2) : '1.00'}
+          disabled={disabled}
+          aria-label={label}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return
+            ;(event.target as HTMLInputElement).blur()
+          }}
+          onBlur={(event) => {
+            const next = Number(event.target.value)
+            if (!Number.isFinite(next) || next === numeric) return
+            onCommit(Math.min(1.5, Math.max(1, next)))
+          }}
+        />
+      </Tooltip>
+    )
+  }
+  return (
+    <Tooltip label={label} side={side} delayMs={0} maxWidth={360}>
+      <span
+        style={{
+          ...factorText,
+          color: muted === true ? 'var(--dsw-alias-label-tertiary)' : 'var(--dsw-alias-label-primary)',
+        }}
+        aria-label={label}
+      >
+        {factor}
+      </span>
     </Tooltip>
   )
 }

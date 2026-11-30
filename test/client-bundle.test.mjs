@@ -14,6 +14,7 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { PERSONA_ISSUE_CODES } from '../lib/persona/constants.js'
 import { PERSONA_NAMESPACE } from '../lib/persona/section.js'
+import { EXPECTED_DEFAULTS } from './helpers/expected-defaults.mjs'
 import { SETTINGS_NAMESPACE } from '../lib/settings.js'
 import { CARD_SKELETON, countHints, visibleText } from './helpers/markup.mjs'
 import { createFakeChannel, emptyPersona, withSection } from './helpers/persona-fake.mjs'
@@ -128,6 +129,8 @@ function createPrimitivesStub(react) {
     // 「带圆圈的 ?」：真实现只在悬停时挂气泡，提示文案在界面上唯一的静态落点就是锚点的
     // aria-label；替身把它画成 data-tooltip，测试才断言得了"这句话确实挂在那个 ? 上"。
     Tooltip: ({ label, children }) => react.createElement('span', { 'data-tooltip': label }, children),
+    // 「点到外面就关」：真实现挂 document 监听，替身不需要——服务端渲染里它什么都不做。
+    useDismissOnOutsidePointer: () => {},
     IconQuestionOutline: () => react.createElement('span', { 'data-icon': 'question' }, '?'),
     IconChevronDownOutline: () => react.createElement('span', { 'data-icon': 'chevron-down' }, 'v'),
     IconChevronRightOutline: () => react.createElement('span', { 'data-icon': 'chevron-right' }, '>'),
@@ -348,7 +351,8 @@ test('总览：接上投影后显示真实记忆条数（真数据优先于空�
   assert.match(markup, /9 条/, '记忆指标读宿主投影里的条数')
   // 字体口径：左侧指标名小一号，右侧取值大一号并加粗。
   assert.match(markup, /font-size:13px/, '指标名要小一号')
-  assert.match(markup, /font-size:17px;font-weight:600/, '取值要大一号且加粗')
+  // 取值 15 / 标签 13 / 卡片标题 16：层级是"标题 > 取值 > 标签"，眼睛先看到分组名（用户 2026-11-30）。
+  assert.match(markup, /font-size:15px;font-weight:600/, '取值要大一号且加粗')
 })
 
 test('灵魂页与身份卡页在通道就绪时渲染出可编辑的底色、性格与信息', async () => {
@@ -400,23 +404,10 @@ test('灵魂页与身份卡页在通道就绪时渲染出可编辑的底色、�
   // 年龄：从封存那一刻算起，出现在灵魂页。
   assert.match(markup, /基本信息/)
 
-  // 独立判断开关（顶层 humanity 配置，不是人格文档字段）：控件在、默认选中、状态文字在。
-  assert.match(markup, /🧠 独立判断模式/, '开关的标签文案必须渲染出来')
-  assert.match(markup, /type="checkbox"[^>]*checked/, '默认开启时控件处于选中态')
-  assert.match(markup, /以事实与证据为准，不迎合、不编造/, '说明文字必须渲染出来')
-  assert.match(markup, /已开启/, '必须有显式状态文字')
-
-  // 位置：开关在**底色卡片内部、字段之前**，并用一条横线与字段分隔。
-  // 锚点用「人格偏好」而不是「姓名」：0.10.12 起姓名归到上面的「基本信息」面板，
-  // 它出现在开关**之前**，拿它当锚点会把顺序判据判错。
-  const switchAt = markup.indexOf('🧠 独立判断模式')
-  assert.ok(markup.indexOf('底色') < switchAt, '开关属于底色卡片')
-  assert.ok(switchAt < markup.indexOf('人格偏好', switchAt), '开关排在字段之前')
-  assert.ok(switchAt < markup.indexOf('你的信息'), '开关不在「你的信息」那张卡片里')
-  const fieldAt = markup.indexOf('人格偏好', switchAt)
-  // 开关与字段之间靠**字段块自带的上边线**隔开，不再单独画一条 `<hr>`
-  //（两者都画就是两条线，用户 2026-11-29 指出过）。
-  assert.match(markup.slice(switchAt, fieldAt), /border-top/, '开关与字段之间要有且只有一条分割线')
+  // 独立判断：**控件已经搬到设置页**（2026-11-30：前面的页面只查、设置页才改）。
+  // 灵魂页只在底色卡片的标题行**靠右**报一句开/关 —— 判据跟着搬家，并留一条反面防止控件被加回来。
+  assert.match(markup, /独立判断模式：<strong[^>]*>已开启/, '标题行右侧要有一句开/关')
+  assert.equal(markup.includes('type="checkbox"'), false, '灵魂页不该再有独立判断的开关')
 })
 
 test('年龄：填了出生日期就用它，空着按封存时刻；年月算得对', async () => {
@@ -491,8 +482,14 @@ test('灵魂页分三部分：基本信息（固定）→ 底色（可增长）�
   for (const key of ['overview.name', 'overview.gender', 'soul.language', 'soul.birthday']) {
     assert.ok(basicBlock.includes(`>${key}<`), `基本信息里要有「${key}」这一项`)
   }
-  // 生日用浏览器自带的日历（`type="date"`），不是手打字符串的文本框。
-  assert.match(basicBlock, /type="date"/, '生日要让用户挑日期，而不是手打')
+  // 生日用的是**自绘日历**（`DateField`）：浏览器原生日期面板改不了样式，暗色页面上会蹦白框。
+  // 服务端渲染只出输入框；月历要点开才渲染，所以这里只能钉住输入框本身。
+  // 生日是「长得像输入框的按钮」（`DateField`）：不接收手打，点开才是自绘月历。
+  // 服务端渲染只出那个按钮，所以这里钉住它的无障碍名与空值提示。
+  assert.match(basicBlock, /aria-label="soul\.birthday"/, '生日要有触发按钮')
+  assert.match(basicBlock, /YYYY\/MM\/DD/, '空值时显示日期格式提示')
+  assert.equal(basicBlock.includes('type="date"'), false, '不再用浏览器原生日期面板')
+  assert.equal(basicBlock.includes('type="date"'), false, '不再用浏览器原生日期面板')
 
   // 反面：底色的列表里**不该再出现**那三项（否则就是同一项渲染了两遍）。
   const listAt = markup.indexOf('data-persona-list="identity"')
@@ -1369,7 +1366,12 @@ test('V13 界面：重名（同层 / 跨层）都明确报出来，且不许静�
  * ------------------------------------------------------------------------- */
 
 /** 装一个情绪文档进控制器，渲染情绪页，返回静态标记。 */
-async function renderEmotionPage(value) {
+/**
+ * 渲染情绪页。
+ * @param value - 投影文档。
+ * @param mode - 用哪种模式的权限渲染（实验模式会把"敏感倍率"变成可填的输入框）。
+ */
+async function renderEmotionPage(value, mode = 'standard') {
   const client = (await loadBundle()).factory(createPlatformRequire())
   const { ctx, localeNamespaces } = createFakeContext()
   client.apply(ctx)
@@ -1386,9 +1388,53 @@ async function renderEmotionPage(value) {
   }
   assert.equal(controller.getSnapshot().status, 'ready', '情绪页没在预期时间内读到文档')
   return render(
-    nodeRequire('react').createElement(client.EmotionPage, { t: translator(localeNamespaces), controller }),
+    nodeRequire('react').createElement(client.EmotionPage, {
+      t: translator(localeNamespaces),
+      controller,
+      policy: client.policyOf(mode),
+    }),
   )
 }
+
+test('情绪页：敏感倍率在标准模式只读、在实验模式变成可填的输入框', async () => {
+  const document = {
+    charges: [
+      {
+        kind: 'anger',
+        label: '愤怒',
+        target: 'user',
+        targetLabel: '对TA',
+        intensity: 40,
+        tier: 'clear',
+        cause: '被否定',
+        since: '2026-11-29T00:00:00.000Z',
+      },
+    ],
+    sensitivities: [{ kind: 'anger', label: '愤怒', target: 'user', targetLabel: '对TA', level: 0.6, cause: '被否定' }],
+    warmth: 40,
+    warmthCause: '',
+    compositeLabel: '',
+    compositeParts: [],
+    perceived: '',
+    perceivedAt: '',
+    energy: 70,
+    energyLevel: 'fresh',
+    settledAt: '2026-11-29T00:00:00.000Z',
+    updatedAt: '2026-11-29T00:00:00.000Z',
+    notice: '',
+  }
+
+  // 标准模式：只有文字倍率（1 + 0.5×0.6 = 1.30），没有控件。
+  const readonly = await renderEmotionPage(document, 'standard')
+  assert.match(readonly, /×1\.30/, '倍率要直接写出来')
+  assert.equal(readonly.includes('step="0.01"'), false, '标准模式不该给改倍率的输入框')
+
+  // 实验模式：同一处变成输入框（步进 0.01、范围 1–1.5）。
+  const editable = await renderEmotionPage(document, 'lab')
+  assert.match(editable, /step="0\.01"/, '实验模式下倍率要能直接填')
+  assert.match(editable, /min="1"/)
+  assert.match(editable, /max="1\.5"/)
+})
 
 test('情绪页：八种情绪各一个图，每个图里有三条线（对TA / 对自己 / 对事）', async () => {
   // 历史点是 24 槽：种类 × 对象。这里只给两个点，够画出线。
@@ -1500,6 +1546,80 @@ test('情绪页：宿主投影里没有 sensitivities 时，问号明说"还没�
   })
   // 没有敏感记录时倍率就是 1.00，界面如实写出来，不装作"有过磨痕"。
   assert.match(markup, /×1\.00/)
+})
+
+/* ---------------------------------------------------------------------------
+ * 设置页：六栏 + 标题上的开关
+ *
+ * 用户 2026-11-30 定的分工：前面的页面只查，**设置页只改**；六栏从上到下是
+ * 全局 / 人格 / 身份 / 情绪 / 记忆 / 自主，每栏标题自带开关，关掉就收起可设置项。
+ * ------------------------------------------------------------------------- */
+
+/** 装一份配置进设置控制器，渲染设置页。 */
+async function renderSettingsPage(overrides = {}) {
+  const client = (await loadBundle()).factory(createPlatformRequire())
+  const { ctx, localeNamespaces } = createFakeContext()
+  client.apply(ctx)
+  const translate = translator(localeNamespaces)
+  const config = {
+    ...structuredClone(EXPECTED_DEFAULTS),
+    ...overrides,
+  }
+  const controller = new client.SettingsWorkbenchController()
+  controller.attach({
+    describe: async () => ({
+      ok: true,
+      value: { writable: true, namespaces: [{ ns: 'humanity', revision: 1, value: config }] },
+    }),
+    replace: async () => ({ ok: true, value: { revision: 2 } }),
+  })
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    if (controller.getSnapshot().status === 'ready') break
+    await settle()
+  }
+  assert.equal(controller.getSnapshot().status, 'ready', '设置页没在预期时间内读到配置')
+  const react = nodeRequire('react')
+  return render(
+    react.createElement(client.SettingsPage, {
+      t: translate,
+      controller,
+      policy: client.policyOf('lab'),
+    }),
+  )
+}
+
+test('设置页：六栏从上到下，顺序固定', async () => {
+  const markup = await renderSettingsPage()
+  const titles = ['全局', '人格', '身份', '情绪', '记忆', '自主']
+  const positions = titles.map((title) => markup.indexOf(`>${title}`))
+  assert.ok(positions.every((at) => at >= 0), `六栏标题都要在：${titles.join(' / ')}`)
+  for (let index = 1; index < positions.length; index += 1) {
+    assert.ok(
+      positions[index - 1] < positions[index],
+      `「${titles[index - 1]}」要排在「${titles[index]}」上面`,
+    )
+  }
+})
+
+test('设置页：参数都收在这里（独立判断从灵魂页搬来，醒来次数/房间从自主页搬来）', async () => {
+  const markup = await renderSettingsPage()
+  for (const label of ['🧠 独立判断模式', '一天最多醒几次', '她的房间', '每轮带进对话']) {
+    assert.ok(markup.includes(label), `设置页要有「${label}」`)
+  }
+})
+
+test('设置页：模块开关关掉时，那一栏只留标题（收起可设置项）', async () => {
+  const markup = await renderSettingsPage({
+    modules: {
+      ...structuredClone(EXPECTED_DEFAULTS.modules),
+      memory: { ...structuredClone(EXPECTED_DEFAULTS.modules.memory), enabled: false },
+    },
+  })
+  assert.ok(markup.includes('>记忆'), '标题要留着')
+  assert.equal(markup.includes('每轮带进对话'), false, '关掉之后不该再渲染它的设置项')
+  assert.equal(markup.includes('记忆随时间变淡'), false, '同一栏的其它项也一起收起')
+  // 反面：别的栏不受影响（证明收起是"按栏"的，不是整页塌掉）。
+  assert.ok(markup.includes('一天最多醒几次'), '自主栏的设置项照旧在')
 })
 
 /* ---------------------------------------------------------------------------

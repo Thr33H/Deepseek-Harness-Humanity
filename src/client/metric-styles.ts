@@ -28,35 +28,64 @@ export const metricRow: CSSProperties = {
   borderBottom: '1px solid var(--dsw-alias-border-l2)',
 }
 
-/** 指标名：次要色，让右侧的取值（或空态）成为视觉落点。 */
+/**
+ * 指标名：次要色，让右侧的取值成为视觉落点。
+ *
+ * `nowrap + flexShrink:0`：**字段名永远不折行**。右侧内容一长，flex 就会把左边的名字
+ * 压成一列竖字（"她留 / 的话"），读起来像两个字段（用户 2026-11-30 指出）。
+ */
 export const metricLabel: CSSProperties = {
   margin: 0,
   color: 'var(--dsw-alias-label-secondary)',
-}
-
-/** 指标取值（设置/表单类页面用的小号取值）。 */
-export const metricValue: CSSProperties = {
-  margin: 0,
-  marginInlineStart: 0,
+  whiteSpace: 'nowrap',
+  flexShrink: 0,
 }
 
 /**
- * 总览页的取值：**比标签大、且加粗**（用户 2026-09-26 —— 左侧一行小字、右侧一个醒目数字）。
+ * 总览页的取值：比标签稍大、且加粗（用户 2026-09-26 —— 左侧一行小字、右侧一个醒目取值）。
  *
- * 为什么不直接改 `metricValue`：那个是设置/表单页的行样式（值只是"当前填的数"），
- * 放大加粗会把表单变成仪表盘；总览页才是"一眼看状态"的地方，两种口径各用各的。
+ * 2026-11-30 从 17 收到 15：17 比卡片标题（16）还大，一屏里"值"压过了"标题"，
+ * 用户当场指出"内容字要小一些、标题字要大一些"。现在标题 16 / 取值 15 / 标签 13，
+ * 层级是往下的，眼睛先看到分组名再看值。
  */
 export const metricValueStrong: CSSProperties = {
   margin: 0,
   marginInlineStart: 0,
-  fontSize: 17,
+  fontSize: 15,
   fontWeight: 600,
   color: 'var(--dsw-alias-label-primary)',
 }
 
-/** 总览页的指标名：比取值小一号，让视觉落点落在右侧的值上。 */
+/** 总览页的指标名：比取值小一号，让视觉落点落在右侧的值上。永不折行（见 `metricLabel`）。 */
 export const metricLabelSmall: CSSProperties = {
   margin: 0,
   fontSize: 13,
   color: 'var(--dsw-alias-label-secondary)',
+  whiteSpace: 'nowrap',
+  flexShrink: 0,
+}
+
+/**
+ * 长文本那一行：**名称一行、内容另起一行占满整宽**（用户 2026-11-30："字段名很多单位啥的各站一行"）。
+ *
+ * 为什么单独一档：「她留的话」这种是一整段话，硬塞进右半边会被压成四五行碎句；
+ * 而短字段（姓名、年龄）就该左右分居、占一行。两种形状是两回事，不合并。
+ */
+export const metricRowBlock: CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  alignItems: 'stretch',
+  gap: 4,
+  padding: '8px 0',
+  borderBottom: '1px solid var(--dsw-alias-border-l2)',
+}
+
+/** 长文本的取值：正常字重、可换行、左对齐。 */
+export const metricValueBlock: CSSProperties = {
+  margin: 0,
+  marginInlineStart: 0,
+  fontSize: 13,
+  lineHeight: 1.6,
+  color: 'var(--dsw-alias-label-primary)',
+  overflowWrap: 'anywhere',
 }

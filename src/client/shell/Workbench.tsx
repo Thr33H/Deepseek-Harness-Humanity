@@ -112,7 +112,13 @@ export function Workbench({ t, persona, emotion, memory, evolution, settings }: 
     ) : current === 'autonomy' ? (
       <AutonomyPage t={t} controller={evolution} policy={policy} />
     ) : (
-      <SettingsPage t={t} controller={settings} policy={policy} timeBase={evolutionState.doc.timeBase} />
+      <SettingsPage
+        t={t}
+        controller={settings}
+        persona={persona}
+        policy={policy}
+        timeBase={evolutionState.doc.timeBase}
+      />
     )
 
   return (

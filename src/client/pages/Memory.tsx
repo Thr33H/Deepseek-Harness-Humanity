@@ -10,10 +10,12 @@
  * @module deepseek-harness-humanity/client/pages/Memory
  */
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
+
+import { PickerMenu } from '../PickerMenu.js'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { useCallback, useEffect, useState, useSyncExternalStore, type CSSProperties } from 'react'
 
-import { headingWithHint, panel, panelTitle } from '../styles.js'
+import { headingWithHint, panel, panelTitle, toolbar } from '../styles.js'
 
 import { NS } from '../locales.js'
 import type { MemoryWorkbenchController } from '../memory-controller.js'
@@ -102,33 +104,11 @@ const dot: CSSProperties = {
 
 /** 「你看过」这个小标：比正文轻、比日期重一点，扫列表时能一眼挑出被翻过的那些。 */
 const openedBadge: CSSProperties = {
-  fontSize: 11,
+  fontSize: 12,
   padding: '1px 6px',
   borderRadius: 6,
   color: 'var(--dsw-alias-label-secondary)',
   background: 'var(--dsw-alias-bg-layer-3)',
-}
-
-/** 筛选/搜索那一条：跟列表之间留一道气口。 */
-const toolbar: CSSProperties = {
-  display: 'flex',
-  gap: 8,
-  alignItems: 'center',
-  flexWrap: 'wrap',
-  margin: '10px 0 6px',
-}
-
-/** 原生下拉：跟主题走色，不用自己造一个。 */
-const picker: CSSProperties = {
-  boxSizing: 'border-box',
-  padding: '5px 8px',
-  borderRadius: 8,
-  border: '0.5px solid var(--dsw-alias-border-l4)',
-  background: 'var(--dsw-alias-bg-layer-1)',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
-  fontSize: 13,
-  colorScheme: 'dark',
 }
 
 /** 二次确认时的提醒。 */
@@ -170,7 +150,7 @@ const whyList: CSSProperties = {
 }
 
 /** 相关度的说法（很相关 / 有点相关 / 沾了点边）。 */
-const whyMatch: CSSProperties = { marginLeft: 8, fontSize: 11, color: 'var(--dsw-alias-label-secondary)' }
+const whyMatch: CSSProperties = { marginLeft: 8, fontSize: 12, color: 'var(--dsw-alias-label-secondary)' }
 
 /** 空态/错误提示。 */
 const notice: CSSProperties = {
@@ -324,7 +304,7 @@ function EntryRow({
           {canEditStrength ? null : Math.round(Math.min(1, Math.max(0, entry.strength)) * 100)}
         </span>
         {canEditStrength ? (
-          <input
+          <Input
             type="number"
             min={0}
             max={100}
@@ -442,28 +422,29 @@ export function MemoryPage({ t, controller, policy = policyOf('immersive') }: Me
               aria-label={t('memory.search.placeholder')}
               onChange={(event) => setQuery(event.target.value)}
             />
-            <select
-              style={picker}
+            {/* 两个下拉都走全站统一的 `PickerMenu`（DSH 的 `Menu`），不再用原生 `<select>`。 */}
+            <PickerMenu
               value={about}
-              aria-label={t('memory.filter.about')}
-              onChange={(event) => setAbout(event.target.value)}
-            >
-              <option value="">{t('memory.filter.all')}</option>
-              <option value="user">{t('memory.about.user')}</option>
-              <option value="us">{t('memory.about.us')}</option>
-              <option value="self">{t('memory.about.self')}</option>
-              <option value="world">{t('memory.about.world')}</option>
-            </select>
-            <select
-              style={picker}
+              ariaLabel={t('memory.filter.about')}
+              options={[
+                { id: '', label: t('memory.filter.all') },
+                { id: 'user', label: t('memory.about.user') },
+                { id: 'us', label: t('memory.about.us') },
+                { id: 'self', label: t('memory.about.self') },
+                { id: 'world', label: t('memory.about.world') },
+              ]}
+              onChange={(next) => setAbout(next)}
+            />
+            <PickerMenu
               value={sort}
-              aria-label={t('memory.sort')}
-              onChange={(event) => setSort(event.target.value as 'newest' | 'strong' | 'weak')}
-            >
-              <option value="newest">{t('memory.sort.newest')}</option>
-              <option value="strong">{t('memory.sort.strong')}</option>
-              <option value="weak">{t('memory.sort.weak')}</option>
-            </select>
+              ariaLabel={t('memory.sort')}
+              options={[
+                { id: 'newest', label: t('memory.sort.newest') },
+                { id: 'strong', label: t('memory.sort.strong') },
+                { id: 'weak', label: t('memory.sort.weak') },
+              ]}
+              onChange={(next) => setSort(next)}
+            />
           </div>
 
           {doc.lastRecall.items.length > 0 ? (

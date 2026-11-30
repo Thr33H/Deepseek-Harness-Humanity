@@ -223,12 +223,6 @@ export function renameIssue(doc: PersonaDocument, itemId: string, nextName: stri
   return undefined
 }
 
-/** 改名表单是否可提交（无问题码且确实改了名）。 */
-export function renameReady(doc: PersonaDocument, form: PersonaRenameForm | undefined): boolean {
-  if (form === undefined) return false
-  return renameIssue(doc, form.itemId, form.name) === undefined
-}
-
 /** 工作台快照。每次变更换一个新对象——`useSyncExternalStore` 靠引用比较发现变化。 */
 export interface PersonaWorkbenchState {
   readonly status: PersonaStatus

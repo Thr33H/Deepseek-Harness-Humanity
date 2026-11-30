@@ -664,7 +664,14 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     settings: () => ({ maxPerDay: deps.wake().maxPerDay }),
     enabled: () => moduleEnabled(),
     started: () => deps.started(),
-    works: () => listWorks(roomDeps),
+    /**
+     * 作品列表：一次给 80 个。
+     *
+     * 原来用默认值 20 —— 界面拿到的是被截断的列表，客户端怎么翻页都翻不全（翻页是假动作）。
+     * 80 与 `hasWork` 的上限一致；再多的目录本来也不该塞进一份每轮下发的投影里，
+     * 界面上会写明"最多显示 80 个"。
+     */
+    works: () => listWorks(roomDeps, 80),
     threads: () => readThreads(roomDeps),
     grow: () => deps.growStatus?.(),
     /**
