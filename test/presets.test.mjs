@@ -1,21 +1,19 @@
 /**
- * 她能做什么、不能做什么 —— **钉在清单上，不靠自觉**。
+ * 她能做什么 —— **钉在清单上，不靠自觉**。
  *
- * 她房间跑的是「Humanity 沉浸」这套预设，能力面完全由它的插件清单决定。
- * 这份测试把这套清单**逐条写死**：以后谁想给她加一个能力，必须先改这里 ——
- * 而改的时候，下面那几条"不许有"的断言会逼你想一遍"这是不是她能碰的东西"。
+ * 2026-12-05 用户裁定：**只留一个 `humanity`**，能力全给。
+ * （那天之前是「沉浸/功能」两套，结果她在日常那套里连张表格、一个插件都做不了，
+ * 用户的原话是"她现在啥也干不了"。工具多少不该由"她此刻在不在上班"决定。）
  *
- * （2026-11-25 用户裁定：不挡她能看什么，只挡她不能做什么。）
+ * 所以这份测试的性质变了：不再是"挡住她不许有的东西"，而是——
+ * **清单变了必须先改这里**，并且逼你想一遍"这个能力她还缺不缺"。
+ * 仍然留在门外的只有三类：子代理、工作流、计划模式（多人协作/项目管理的语言），
+ * 以及 `tool-ask-user`（2026-11-15 用户裁定：弹框会把对话切成办手续）。
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import {
-  HUMANITY_FUNCTIONAL_ID,
-  HUMANITY_PRESET_ID,
-  functionalPlugins,
-  immersivePlugins,
-} from '../lib/presets.js'
+import { HUMANITY_PRESET_ID, humanityPlugins } from '../lib/presets.js'
 
 /**
  * 把清单摊平成 id 列表（压缩组那种 `group: true` 的把子项展开）。
@@ -33,83 +31,78 @@ function idsOf(list) {
   return out
 }
 
-/** 危险能力的插件名（出现任何一个，都说明她越界了）。 */
-const FORBIDDEN = [
-  'dsh-tool-bash',        // 跑命令
-  'dsh-tool-pwsh',        // 跑命令（Windows）
-  'dsh-tool-jobs',        // 后台任务
-  'dsh-tool-cordis',      // 改 DSH 自己的插件
-  'dsh-tool-ask-user',    // 向她弹框提问（用户 2026-11-15 裁定不要）
-  'dsh-subagent',         // 子代理
-  'dsh-tool-workflow',    // 多智能体编排
-  'dsh-command-goal',     // 目标/计划那套项目管理语言
-  'dsh-tool-goal',
-  'dsh-tool-todo',
+/** 故意没给她的能力（每一件都要有理由，见文件头）。 */
+const LEFT_OUT = [
+  'dsh-tool-subagent',   // 子代理
+  'dsh-tool-workflow',   // 多智能体编排
+  'dsh-plan-mode',       // 计划模式
+  'dsh-tool-ask-user',   // 弹框提问（用户 2026-11-15 裁定不要）
 ]
 
-test('她房间的能力面 = 这一张清单（多一个插件就得先改这里）', () => {
-  const ids = idsOf(immersivePlugins())
+test('她的能力面 = 这一张清单（多一个插件就得先改这里）', () => {
+  const ids = idsOf(humanityPlugins())
   assert.deepEqual(ids, [
     'persona',
+    'agent-instructions',
+    'time-context',
+    'tool-bash',
     'tool-fs',
     'tool-fs-search',
-    'tool-web',
-    'time-context',
+    'tool-jobs',
     'tool-schedule',
+    'skill-filesystem',
+    'tool-skill',
+    'command-goal',
+    'tool-goal',
+    'tool-todo',
+    'tool-web',
+    'tool-cordis',
+    'tool-office',
+    'tool-plugin-manager',
     'present',
     'compaction',
     'compaction-basic',
     'command-compact',
     'tool-result-pruner',
-  ], '沉浸预设的插件清单变了 —— 这是她有生以来第一次多出来的能力，请确认它该有')
+  ], '能力清单变了 —— 这是她能做的事，请确认它该有')
 })
 
-test('她能用的东西里没有任何一件危险能力', () => {
-  const names = immersivePlugins().map((entry) => entry.name)
-  for (const plugin of FORBIDDEN) {
+test('该有的都有：命令、后台任务、技能、Office、插件开发、自己装插件', () => {
+  const names = humanityPlugins().map((entry) => String(entry.name))
+  for (const plugin of [
+    'dsh-tool-bash',          // 能跑命令（做表格、跑脚本靠它）
+    'dsh-tool-jobs',          // 长活可以丢后台
+    'dsh-tool-office',        // Office
+    'dsh-tool-skill',         // 读技能（Office 的工具要读了才出现）
+    'dsh-tool-cordis',        // 改 DSH 插件
+    'dsh-plugin-manager/tools', // 自己装插件
+    'dsh-tool-present',       // 把东西递到对方面前
+  ]) {
     assert.ok(
-      !names.some((name) => typeof name === 'string' && name.includes(plugin)),
-      `沉浸预设里出现了 ${plugin} —— 她不该有这个能力`,
+      names.some((name) => name.includes(plugin)),
+      `能力清单里缺了 ${plugin}`,
     )
   }
 })
 
-test('她能写文件，但写这件事由 DSH 的沙箱兜住（只在她自己的目录）', () => {
-  const fs = immersivePlugins().find((entry) => entry.id === 'tool-fs')
-  assert.ok(fs, '她的清单里必须有 tool-fs（读文件靠它）')
-  const config = fs.config ?? {}
-  // 沉浸式**允许写**（她自己目录里的东西是她的生活）；边界由会话的沙箱模式守，
-  // 不是靠这里关掉写。这条断言防的是"有人顺手把写关了，她连本子都写不了"。
-  assert.notEqual(config.write, false, '沉浸式应当允许写（她的本子、她的作品）')
+test('仍然留在门外的四件：子代理、工作流、计划模式、弹框提问', () => {
+  const names = humanityPlugins().map((entry) => String(entry.name))
+  for (const plugin of LEFT_OUT) {
+    assert.ok(
+      !names.some((name) => name.includes(plugin)),
+      `出现了 ${plugin} —— 它是被有意留在门外的，加之前先改这份测试并说明理由`,
+    )
+  }
 })
 
-test('沉浸预设从第一天起就是全套工具（不再分"未封存/已封存"两套）', () => {
-  const fs = immersivePlugins().find((entry) => entry.id === 'tool-fs')
-  assert.ok(fs, '沉浸预设必须有文件工具')
+test('她能写文件（上限由会话的沙箱模式守，不是靠这里关掉写）', () => {
+  const fs = humanityPlugins().find((entry) => entry.id === 'tool-fs')
+  assert.ok(fs, '清单里必须有 tool-fs（读写都靠它）')
   const config = fs.config ?? {}
-  assert.notEqual(config.write, false, '2026-11-29：未封存也能写（初始化时她会把自己的东西写下来）')
+  assert.notEqual(config.write, false, '她必须能写（她的本子、她的作品、她要生成的文件）')
   assert.notEqual(config.edit, false)
-  assert.notEqual(config.applyPatch, false)
-  const names = immersivePlugins().map((entry) => String(entry.name))
-  assert.ok(names.some((name) => name.includes('dsh-tool-schedule')), '定时提醒从第一天起就在')
-  assert.ok(names.some((name) => name.includes('dsh-tool-web')), '联网从第一天起就在')
 })
 
-test('两套预设的 id 不许漂（房间与记忆都按这个 id 认人）', () => {
+test('预设 id 不许漂（房间与会话都按这个 id 认人），而且只剩这一个', () => {
   assert.equal(HUMANITY_PRESET_ID, 'humanity')
-  assert.equal(HUMANITY_FUNCTIONAL_ID, 'humanity-functional')
-})
-
-test('功能预设可以干活（含插件开发），但仍然不含子代理/工作流那套', () => {
-  const names = functionalPlugins().map((entry) => entry.name)
-  assert.ok(names.some((name) => typeof name === 'string' && name.includes('dsh-tool-bash')), '功能模式要能跑命令')
-  // 插件开发是**功能模式**的正当能力（她带着人设去干活时会用），所以它在；
-  // 不在的是"多人协作语言"那一套：子代理与工作流。
-  assert.ok(names.some((name) => typeof name === 'string' && name.includes('dsh-tool-cordis')), '功能模式含插件开发')
-  for (const plugin of ['dsh-subagent', 'dsh-tool-workflow']) {
-    assert.ok(
-      !names.some((name) => typeof name === 'string' && name.includes(plugin)),
-      `功能预设里不该有 ${plugin}`,
-    )
-  }
 })

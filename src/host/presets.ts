@@ -12,14 +12,13 @@
  * 的差别**只落在提示词上**（未初始化时注入 `uninitializedPrompt`，封存后注入人格段），
  * 提示词是每轮现算的，不需要动预设。
  *
- * ### 两个预设的分工
- * - **Humanity 沉浸**：陪伴。能读能写、能联网、能定时提醒、能把自己的东西递到对方面前。
- * - **Humanity 功能**：带着人设去干活 —— 命令、代码、技能、Office 等工类工具全开。
- *   它只在**封存之后**注册：没有身份之前，"带着人设去干活"这件事还不成立。
+ * ### 只有一个预设（用户 2026-12-05 定）
+ * 以前分「Humanity 沉浸」和「Humanity 功能」两个：一个只陪伴，一个带着人设去干活。
+ * 实际用起来是**两套工具、两个身份**：她在"陪伴"那套里连做张表格、装个插件都做不到，
+ * 用户的原话是"她现在啥也干不了"。所以合并成一个 `humanity` —— 能力全给，性格不由工具多少决定。
  *
- * ### 为什么用代码注册，而不是写进 `cordis.patch.yml`
- * 功能预设要随"人格是否已封存"出现/消失。YAML 补丁是静态的；注册表提供
- * `register → unregister`，于是这件事是纯内存动作，不动任何配置文件。
+ * 合并之后也就没有"按封存状态换清单"这件事了：注册一次，内容永不变。
+ * 未初始化与正式人格的差别**只落在提示词上**（每轮现算，不需要动预设）。
  *
  * ### 插件清单从哪来
  * 包名与配置**逐个核对自** DSH 0.2.2-rc.3 的实际合成配置（`dsh --profile web --dump-config`），
@@ -31,15 +30,11 @@ import type { Context } from '@deepseek-ai/cordis'
 
 import { describeError, reportBootFailure, type Log } from './log.js'
 
-/** 沉浸式预设的 id（静态默认值也指向它）。 */
+/** Humanity 预设的 id（静态默认值也指向它）。 */
 export const HUMANITY_PRESET_ID = 'humanity'
 
-/** 功能预设的 id（封存后才注册）。 */
-export const HUMANITY_FUNCTIONAL_ID = 'humanity-functional'
-
 /** 工作台里显示的名字。 */
-export const HUMANITY_PRESET_NAME = 'Humanity 沉浸'
-export const HUMANITY_FUNCTIONAL_NAME = 'Humanity 功能'
+export const HUMANITY_PRESET_NAME = 'Humanity'
 
 /**
  * 工具闸的教训（2026-11-14，真机）：**闸不能装在预设作用域**。
@@ -78,41 +73,25 @@ const COMPACTION_GROUP: Entry = {
   ],
 }
 
-/** 取内容的几件工具（读写都在里面）。 */
-function contentOnly(): Entry[] {
-  return [
-    // 前缀交给 humanity 的身份层处理；这里显式置空，避免 preset 自带那句"coding agent"。
-    // 后缀也要清空：它的默认内容是"工作目录事实"（模板里用了 {{cwd}}），而这个 DSH 版本的提示词装配
-    // 只注册 provider/model —— 留着它每一轮都会报 unknown prompt variable，整轮失败（真机 2026-11-26）。
-    { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: '' } },
-    { id: 'tool-fs', name: '@deepseek-ai/dsh-tool-fs', config: {} },
-    { id: 'tool-fs-search', name: '@deepseek-ai/dsh-tool-fs-search', config: { sampleOverCapGlobResults: false } },
-    { id: 'tool-web', name: '@deepseek-ai/dsh-tool-web', config: { fetch: true } },
-    // 不用 tool-ask-user（2026-11-15 用户裁定）：「弹出一个提问框」会把对话切成办手续，
-    // 破坏沉浸感。要问就直接在话里问。
-  ]
-}
-
-/** Humanity 沉浸：读、写、联网、时间、定时提醒、递东西给对方。 */
-export function immersivePlugins(): Entry[] {
-  return [
-    ...contentOnly(),
-    { id: 'time-context', name: '@deepseek-ai/dsh-time-context' },
-    { id: 'tool-schedule', name: '@deepseek-ai/dsh-tool-schedule' },
-    { id: 'present', name: '@deepseek-ai/dsh-tool-present' },
-    COMPACTION_GROUP,
-  ]
-}
-
 /**
- * 功能预设：带着人设去干活。
+ * Humanity 唯一的一套能力（2026-12-05 用户："别搞两种模式了，就一个 Humanity，权限给到底"）。
  *
- * 与沉浸式的差别只在"多出来的工作类工具"：命令、后台任务、目标、待办、技能、Office、
- * 插件开发（tool-cordis）。**不含**子代理/工作流/计划模式 —— 那些是多人协作与项目管理的语言，
- * 与"陪伴"相冲；需要时再单独加。
+ * 合并前的教训：分成「沉浸/功能」两套之后，她在日常那套里连做张表格、装个插件都做不到，
+ * 用户的原话是"她现在啥也干不了"。工具多少不该由"她此刻在不在上班"决定。
+ *
+ * 这一份 = 官方 standard 预设的能力面 + humanity 自己的两件（`present` 递东西、`plugin_manager`）。
+ * **没放**的只有三类，都是"多人协作/项目管理"的语言，与陪伴相冲，要加随时说：
+ * 子代理（`tool-subagent`）、工作流（`tool-workflow`）、计划模式（`plan-mode`）。
+ * 也仍然没有 `tool-ask-user`（2026-11-15 用户裁定：弹框会把对话切成办手续）。
+ *
+ * 包名与配置逐个核对自 DSH 0.2.2-rc.5 的实际合成配置，不是照文档猜的。
+ * @returns 预设的插件清单。
  */
-export function functionalPlugins(): Entry[] {
+export function humanityPlugins(): Entry[] {
   return [
+    // 前缀交给 humanity 的身份层处理；这里显式置空，避免 preset 自带那句 "coding agent"。
+    // 后缀也要清空：它的默认内容里用了 {{cwd}}，而这个 DSH 版本只注册 provider/model ——
+    // 留着它每一轮都会报 unknown prompt variable，整轮失败（真机 2026-11-26）。
     { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: '' } },
     { id: 'agent-instructions', name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } },
     { id: 'time-context', name: '@deepseek-ai/dsh-time-context' },
@@ -121,15 +100,24 @@ export function functionalPlugins(): Entry[] {
     { id: 'tool-fs-search', name: '@deepseek-ai/dsh-tool-fs-search', config: { sampleOverCapGlobResults: false } },
     { id: 'tool-jobs', name: '@deepseek-ai/dsh-tool-jobs' },
     { id: 'tool-schedule', name: '@deepseek-ai/dsh-tool-schedule' },
+    { id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem' },
+    { id: 'tool-skill', name: '@deepseek-ai/dsh-tool-skill' },
     { id: 'command-goal', name: '@deepseek-ai/dsh-command-goal' },
     { id: 'tool-goal', name: '@deepseek-ai/dsh-tool-goal' },
-    { id: 'tool-ask-user', name: '@deepseek-ai/dsh-tool-ask-user' },
     { id: 'tool-todo', name: '@deepseek-ai/dsh-tool-todo', config: { allowParallelInProgress: true } },
     { id: 'tool-web', name: '@deepseek-ai/dsh-tool-web', config: { fetch: true } },
     { id: 'tool-cordis', name: '@deepseek-ai/dsh-tool-cordis' },
-    { id: 'skill-filesystem', name: '@deepseek-ai/dsh-skill-filesystem' },
-    { id: 'tool-skill', name: '@deepseek-ai/dsh-tool-skill' },
+    /**
+     * Office（2026-12-05）：技能包 `@deepseek-ai/dsh-skill-office` 在宿主层已经挂好，
+     * 这里要的是"读技能"的手。`office_render/convert/recalculate` 是**读了技能之后**
+     * 才出现在工具清单里的（DSH 的设计，实测 2026-12-05）—— 所以工具清单里暂时没有它们不算故障。
+     */
     { id: 'tool-office', name: '@deepseek-ai/dsh-tool-office' },
+    /**
+     * 插件管理：挂的是**工具模块**（`/tools`），不是 `dsh-plugin-manager` 本身 ——
+     * 服务在宿主里已经跑着一份，预设里再挂一遍会开第二个实例。官方 standard 预设就是这么挂的。
+     */
+    { id: 'tool-plugin-manager', name: '@deepseek-ai/dsh-plugin-manager/tools' },
     { id: 'present', name: '@deepseek-ai/dsh-tool-present' },
     COMPACTION_GROUP,
   ]
@@ -169,7 +157,7 @@ export interface PresetHandle {
  * @param sealed - 人格是否已封存（现读，不缓存）。
  * @returns 句柄；注册表缺席时是空实现（插件其余功能照常）。
  */
-export function installPresets(ctx: Context, log: Log, sealed: () => boolean): PresetHandle {
+export function installPresets(ctx: Context, log: Log): PresetHandle {
   /**
    * ⚠️ **必须走 `ctx.inject` 等它就绪**（2026-11-14 真机实测）：
    * `agentPresets` 是 `TypertRemoteService`，它在自己的 `[Service.init]` 里才对外可用；
@@ -197,7 +185,7 @@ export function installPresets(ctx: Context, log: Log, sealed: () => boolean): P
       settle()
       return
     }
-    handle = createSwitcher(log, registry, sealed)
+    handle = createRegistration(log, registry)
     void handle.ready().finally(() => settle())
     return () => handle?.dispose()
   })
@@ -214,93 +202,44 @@ export function installPresets(ctx: Context, log: Log, sealed: () => boolean): P
 
 /**
  * 真正干活的那一半：拿到注册表之后才创建。
+ *
+ * 只做一件事 —— 注册 `humanity`，一次性、内容永不变。合并成一个预设之后，
+ * "按封存状态换清单"那条路就不存在了（封存与否只影响提示词，每轮现算）。
  * @param log - 日志门面。
  * @param registry - 已就绪的预设注册表。
- * @param sealed - 人格是否已封存（现读）。
  */
-function createSwitcher(log: Log, registry: PresetRegistry, sealed: () => boolean): PresetHandle {
-  /** `humanity` 注册过没有。它只注册一次：内容永不变，也就没有"换内容"这条路。 */
-  let main = false
-  let functional = false
-  let unregisterMain: (() => Promise<void>) | undefined
-  let unregisterFunctional: (() => Promise<void>) | undefined
+function createRegistration(log: Log, registry: PresetRegistry): PresetHandle {
+  let unregister: (() => Promise<void>) | undefined
   let disposed = false
-  let queue: Promise<void> = Promise.resolve()
 
-  /**
-   * 注册 `humanity`（只一次）。
-   *
-   * 为什么不再"换内容"：宿主的预设只在**会话首轮之前**可换，换过之后已跑过的会话
-   * 就固定在旧清单上，重启恢复时又补挂不上（真机 2026-11-28/29 的"整轮只剩宿主级工具"）。
-   * 内容永不变，就没有这条路可走错；"第一次见面还是正式人格"改由提示词决定。
-   */
-  const applyMain = async (): Promise<void> => {
-    if (main || disposed) return
-    unregisterMain = await registry.register({
+  const first = (async () => {
+    if (disposed) return
+    unregister = await registry.register({
       id: HUMANITY_PRESET_ID,
       name: HUMANITY_PRESET_NAME,
-      description: '沉浸式陪伴：能读能写、能联网、能定时提醒。',
+      description: '她就是她：全部能力都在，性格不由工具多少决定。',
       order: 0,
-      plugins: immersivePlugins(),
+      plugins: humanityPlugins(),
     })
-    main = true
     log.info(`预设已注册：${HUMANITY_PRESET_NAME}`)
-  }
-
-  /** 封存后才有功能预设：没有身份之前不该能干活。 */
-  const applyFunctional = async (present: boolean): Promise<void> => {
-    if (present === functional) return
-    if (!present) {
-      const stop = unregisterFunctional
-      unregisterFunctional = undefined
-      functional = false
-      await stop?.()
-      log.info(`预设已注销：${HUMANITY_FUNCTIONAL_NAME}（人格未封存）`)
-      return
-    }
-    if (disposed) return
-    unregisterFunctional = await registry.register({
-      id: HUMANITY_FUNCTIONAL_ID,
-      name: HUMANITY_FUNCTIONAL_NAME,
-      description: '带着人设去干活：命令、代码、技能、Office、插件开发。工具全开。',
-      order: 1,
-      plugins: functionalPlugins(),
-    })
-    functional = true
-    log.info(`预设已注册：${HUMANITY_FUNCTIONAL_NAME}`)
-  }
-
-  const applyState = async (wantSealed: boolean): Promise<void> => {
-    await applyMain()
-    await applyFunctional(wantSealed)
-  }
-
-  const sync = (): void => {
-    if (disposed) return
-    const wantSealed = sealed()
-    // 主预设只要注册过就不再动；功能预设跟着封存状态走。
-    if (main && wantSealed === functional) return
-    queue = queue
-      .then(() => applyState(wantSealed))
-      .catch((error: unknown) =>
-        reportBootFailure(log, `预设注册失败（保持现有清单）：${describeError(error)}`, error),
-      )
-  }
-
-  // 注册是异步的：先排进队列，避免与首次同步竞争。
-  sync()
-  /** 首次注册的队尾：`ready()` 等它。之后 `sync()` 再排队也不影响这个快照。 */
-  const firstSync = queue
+  })().catch((error: unknown) => {
+    reportBootFailure(log, `预设注册失败（她将只有宿主级工具）：${describeError(error)}`, error)
+  })
 
   return {
-    sync,
-    ready: () => firstSync,
+    /**
+     * 空实现：合并成一个预设之后没有"换清单"这回事。
+     *
+     * 保留这个入口是因为调用方在人格封存/变化时会 `sync()` 一次 —— 那时清单已无需变动，
+     * 让它什么都不做比删掉调用点更安全（调用点分布在封存、恢复、设置改写几处）。
+     */
+    sync: () => {},
+    ready: () => first,
     dispose: () => {
       disposed = true
-      const stops = [unregisterMain, unregisterFunctional]
-      unregisterMain = undefined
-      unregisterFunctional = undefined
-      for (const stop of stops) if (stop !== undefined) void stop().catch(() => {})
+      const stop = unregister
+      unregister = undefined
+      if (stop !== undefined) void stop().catch(() => {})
     },
   }
 }

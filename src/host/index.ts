@@ -429,10 +429,13 @@ export function apply(ctx: Context, config: HumanityConfig): void {
   )
   syncModulesEnabled(state, settings.read())
 
-  // 预设（2026-11-14）：未封存只有"取内容"的工具，封存后换成沉浸式清单。
-  // 必须排在人格/记忆之后 —— 封存状态要能在那一刻读到，工具清单也才完整。
-  // 封存状态**现读**人格文档；三个时机会重判：文档写入、命名空间接上、存储打开。
-  presets = installPresets(ctx, log, () => state.persona?.soul.read().foundation.sealedAt !== '')
+  /**
+   * 预设（2026-12-05 合并成一个）：`humanity` 注册一次、内容永不变。
+   *
+   * 以前这里按封存状态在"沉浸/功能"两套清单之间切；现在没有这个区别了 ——
+   * 封存与否只影响提示词（每轮现算）。`sync()` 仍会在人格变化时被调，但那已经是空操作。
+   */
+  presets = installPresets(ctx, log)
   ctx.effect(() => presets?.dispose, 'humanity: 预设卸载')
   if (state.persona !== undefined) {
     const off = state.persona.soul.onDocumentChanged(() => {

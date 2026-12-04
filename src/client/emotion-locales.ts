@@ -14,7 +14,7 @@ export const emotionZh = {
   'emotion.sensitivityNone': '磨出的敏感：还没磨出来（×{factor} 倍）',
   'emotion.hint':
     '这里显示它现在的心情：由对话里发生的事推动，随时间自己退。'
-    + '它只在「Humanity 沉浸」里生效；功能模式完全不读不写。'
+    + '只在跑 Humanity 预设的会话里生效——那些才是"她"，别的会话里她不读不写不算。'
     + '这一页只是观察窗——心情不靠手动拨，靠你们之间发生的事。',
   'emotion.calm': '平静',
   'emotion.empty': '现在没有明显的情绪。',
@@ -76,7 +76,7 @@ export const emotionEn = {
   'emotion.sensitivityNone': 'Sensitivity: not worn in yet (×{factor})',
   'emotion.hint':
     'What it is feeling **right now**: pushed by what happens in the conversation and decaying on its own over time. '
-    + 'It only applies to the "Humanity Immersive" preset; the functional preset never reads or writes it. '
+    + 'It only applies to sessions running the Humanity preset — those are "her"; other sessions neither read nor write it. '
     + 'This page is a window, not a dial — mood is moved by what happens between you.',
   'emotion.calm': 'Calm',
   'emotion.empty': 'No strong emotion right now.',
