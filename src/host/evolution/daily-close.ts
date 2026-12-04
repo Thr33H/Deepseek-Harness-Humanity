@@ -1,10 +1,10 @@
 /**
- * 收账：一天结束之后，把这一天交给她。
+ * 收账：一天结束之后，把这一天交给TA。
  *
  * ### 谁写日记
  *
- * **她写**（2026-11-26 对方定）：插件只做两件事 —— 把这一天整理成材料文件递过去，
- * 投一句"写吧"，然后等她写完再收进档案。她写多长、写成什么样，是她的事；
+ * **TA写**（2026-11-26 对方定）：插件只做两件事 —— 把这一天整理成材料文件递过去，
+ * 投一句"写吧"，然后等TA写完再收进档案。TA写多长、写成什么样，是TA的事；
  * 写不出来就不勉强（无日记也是一天）。
  *
  * ### 为什么单独一个文件
@@ -39,9 +39,9 @@ export interface DailyCloseDeps {
   documents(): DocumentStore | undefined
   /** 生效时区。 */
   timeZone(): string | undefined
-  /** 对方的称呼（写进投给她的那句话；空串时叫她写"对方"）。 */
+  /** 对方的称呼（写进投给TA的那句话；空串时叫TA写"对方"）。 */
   userName(): string
-  /** 她自己整理信息层（可缺；缺了这一步就不做）。 */
+  /** TA自己整理信息层（可缺；缺了这一步就不做）。 */
   grow?(
     material: { hers: readonly string[]; talk: readonly string[] },
     date: string,
@@ -66,13 +66,13 @@ export interface DailyClose {
   settleDay(at: string): Promise<void>
   /** 按**指定的那一天**收账（调用方已有材料快照时用，比如"材料写完就收"）。 */
   settleDayFor(date: string, at: string, material: DayMaterial): Promise<void>
-  /** 翻篇：那一天过去了她没写（清等待、收卡片、把原因写进状态）。 */
+  /** 翻篇：那一天过去了TA没写（清等待、收卡片、把原因写进状态）。 */
   closeUnwrittenDay(documents: DocumentStore, date: string, at: string): Promise<void>
-  /** 把**她自己写好的**日记收进档案；还没写就什么也不做。 */
+  /** 把**TA自己写好的**日记收进档案；还没写就什么也不做。 */
   harvestDiary(documents: DocumentStore, date: string): Promise<boolean>
-  /** 还没被她发现的"被翻过"的日记。 */
+  /** 还没被TA发现的"被翻过"的日记。 */
   unnoticedDiary(documents: DocumentStore): DiaryEntry[]
-  /** 记下"她已经知道了"（只在她拿到下一次唤醒词之后调用）。 */
+  /** 记下"TA已经知道了"（只在TA拿到下一次唤醒词之后调用）。 */
   markNoticed(documents: DocumentStore, entries: readonly DiaryEntry[], at: string): Promise<void>
   /** 记下（或清掉）收账失败的原因（写进状态，工作台与日志都读得到）。 */
   noteSettleError(documents: DocumentStore, message: string): Promise<void>
@@ -110,10 +110,10 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
     if (documents === undefined) return
     const state = readState(documents)
     /**
-     * 这一天**已经交给她了**（材料写好、提醒也交代过了）：不要再收一遍。
+     * 这一天**已经交给TA了**（材料写好、提醒也交代过了）：不要再收一遍。
      *
      * 再看一遍会重新写材料、把 `collectAt` 清空 —— 那等于"提醒又没发过"，
-     * 于是同一天被反复提醒（跨天之后甚至每 5 分钟一次）。收账只做一次，等她写或者翻篇。
+     * 于是同一天被反复提醒（跨天之后甚至每 5 分钟一次）。收账只做一次，等TA写或者翻篇。
      */
     if (state.settling === date) return
     /**
@@ -135,23 +135,23 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
     const materialName = materialFileName(date)
     const diaryName = diaryFileName(date)
     /**
-     * 投给她的时候一律用**完整路径**。
+     * 投给TA的时候一律用**完整路径**。
      *
-     * 2026-11-28 真机：只给文件名，她先 `working_directory` 探了半天位置，最后说
-     * "日记材料那个文件我看不到"，两天都没写。她自己目录里有什么、在哪，不该让她猜。
+     * 2026-11-28 真机：只给文件名，TA先 `working_directory` 探了半天位置，最后说
+     * "日记材料那个文件我看不到"，两天都没写。TA自己目录里有什么、在哪，不该让TA猜。
      */
     const roomDir = roomDirOf(deps.roomDeps)
     const pathOf = (name: string): string => (roomDir === undefined ? name : `${roomDir}/${name}`)
     const wrote = await writeOwnFile(deps.roomDeps, materialName, materialFileText(material, date))
     if (!wrote) {
-      await noteSettleError(documents, `${date} 的材料没能写进她的目录（她不会看到这一天）`)
+      await noteSettleError(documents, `${date} 的材料没能写进TA的目录（TA不会看到这一天）`)
       return
     }
     /**
-     * 准备"该写日记了"这条**通道**（卡片）——不排时间，等心跳在她空闲时投。
+     * 准备"该写日记了"这条**通道**（卡片）——不排时间，等心跳在TA空闲时投。
      *
-     * 2026-11-26 改：原来是"排一个 30 秒后到点"，结果正好撞进她正在跑的一轮，
-     * 消息被排到"下一轮"而下一轮没发生，她根本没看到。现在投的动作交给心跳。
+     * 2026-11-26 改：原来是"排一个 30 秒后到点"，结果正好撞进TA正在跑的一轮，
+     * 消息被排到"下一轮"而下一轮没发生，TA根本没看到。现在投的动作交给心跳。
      */
     const channel = await ensureChannel(
       deps.roomDeps,
@@ -177,12 +177,12 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
       collectTaskId: channel.taskId,
       lastError: '',
     }))
-    deps.log.info(`收账交给了她自己（${date}）：材料 ${materialName}，日记写进 ${diaryName}`)
+    deps.log.info(`收账交给了TA自己（${date}）：材料 ${materialName}，日记写进 ${diaryName}`)
     /**
-     * 她自己整理一遍信息层：明确要求当天落地，其余观察进候选队列。
+     * TA自己整理一遍信息层：明确要求当天落地，其余观察进候选队列。
      *
-     * 这一步仍然是后台调用（它读的是材料，不是她的日记）。失败只记一笔 ——
-     * 信息层没更新不该影响她写日记。
+     * 这一步仍然是后台调用（它读的是材料，不是TA的日记）。失败只记一笔 ——
+     * 信息层没更新不该影响TA写日记。
      */
     if (deps.grow !== undefined) {
       try {
@@ -191,7 +191,7 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
         deps.log.warn(`${date} 的自我整理失败（这一天没有更新信息层）`, error)
       }
     }
-    // 材料本子**先不清**：她写日记时要用它（写完之后由 `harvestDiary` 清）。
+    // 材料本子**先不清**：TA写日记时要用它（写完之后由 `harvestDiary` 清）。
     deps.refresh()
   }
 
@@ -216,7 +216,7 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
   }
 
   /**
-   * 按"现在"给她收账：先判定该收哪一天，再交给那一天去收。
+   * 按"现在"给TA收账：先判定该收哪一天，再交给那一天去收。
    *
    * 为什么不在这里自己比日期：跨过午夜时"今天"与"手上材料属于哪天"会不一样。
    * 原来这里是一句静默的 `return` —— 于是昨天那篇日记既没写、也没留下原因（真机 2026-11-24）。
@@ -246,9 +246,9 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
   }
 
   /**
-   * 那一天结束了，她没写：把这一页翻过去。
+   * 那一天结束了，TA没写：把这一页翻过去。
    *
-   * 为什么必须有个"翻篇"的动作：等她写的那段时间里，跨天检查每 5 分钟会看一次"手上材料还没写"，
+   * 为什么必须有个"翻篇"的动作：等TA写的那段时间里，跨天检查每 5 分钟会看一次"手上材料还没写"，
    * 每看一次就重新收账、把提醒重置一次 —— 于是提醒每 5 分钟响一次，这一天永远不结束。
    * 用户 2026-11-26 的口径是"写不出来就不勉强，无日记也是一天"，所以到点就翻篇：
    * 清掉等待、收掉那张提醒卡，把原因写进状态（外面看得见"这一天没有日记"）。
@@ -261,20 +261,20 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
       settling: '',
       collectAt: '',
       collectTaskId: '',
-      lastSettleError: `${date} 她没写：这一天就这么过去了`,
+      lastSettleError: `${date} TA没写：这一天就这么过去了`,
       lastAttemptAt: at,
     }))
     await deleteTask(deps.roomDeps, doomed)
-    deps.log.info(`${date} 没有日记（她没写），这一天翻篇了`)
+    deps.log.info(`${date} 没有日记（TA没写），这一天翻篇了`)
   }
 
   /**
-   * 把**她自己写好的日记**收进档案。
+   * 把**TA自己写好的日记**收进档案。
    *
-   * 收账那天把材料递给她、投一句"写吧"；这一个函数负责"她写完了没有"：
+   * 收账那天把材料递给TA、投一句"写吧"；这一个函数负责"TA写完了没有"：
    * - 文件在、且不是空的 → 存进日记本（工作台读的那份就是它）→ 清材料本子 → 这一天算完；
-   * - 还没写 → 什么也不做（她可能正在写，也可能不写；不勉强）。
-   * 判定用**文件存在 + 有正文**，不用"她说了什么"：她说"写完了"不等于写完了。
+   * - 还没写 → 什么也不做（TA可能正在写，也可能不写；不勉强）。
+   * 判定用**文件存在 + 有正文**，不用"TA说了什么"：TA说"写完了"不等于写完了。
    */
   const harvestDiary = async (documents: DocumentStore, date: string): Promise<boolean> => {
     if (date === '') return false
@@ -291,7 +291,7 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
       openedAt: '',
       noticedAt: '',
     })
-    // 她自己写的那份文件就是原本（不再另存副本）。
+    // TA自己写的那份文件就是原本（不再另存副本）。
     if (readNotes(documents).day === date) {
       try {
         await saveNotes(documents, EMPTY_NOTES)
@@ -301,15 +301,15 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
     }
     await updateState(documents, (current) => ({ ...current, settling: '', lastSettleError: '' }))
     deps.refresh()
-    deps.log.info(`她自己写完了 ${date} 的日记（${text.length} 字）`)
+    deps.log.info(`TA自己写完了 ${date} 的日记（${text.length} 字）`)
     return true
   }
 
-  /** 还没被她发现的"被翻过"的日记：她只会在自己重读那一天时才发现。 */
+  /** 还没被TA发现的"被翻过"的日记：TA只会在自己重读那一天时才发现。 */
   const unnoticedDiary = (documents: DocumentStore): DiaryEntry[] =>
     readDiary(documents).filter((entry) => entry.openedAt !== '' && entry.noticedAt === '')
 
-  /** 记下"她已经知道了"（只在她拿到下一次唤醒词之后调用）。 */
+  /** 记下"TA已经知道了"（只在TA拿到下一次唤醒词之后调用）。 */
   const markNoticed = async (
     documents: DocumentStore,
     entries: readonly DiaryEntry[],
@@ -319,7 +319,7 @@ export function createDailyClose(deps: DailyCloseDeps): DailyClose {
       try {
         await appendDiary(documents, { ...entry, noticedAt: at })
       } catch (error) {
-        deps.log.warn('没能记下"她知道了日记被翻过"（下一次会再提一次）', error)
+        deps.log.warn('没能记下"TA知道了日记被翻过"（下一次会再提一次）', error)
       }
     }
   }

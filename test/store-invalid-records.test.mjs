@@ -205,7 +205,7 @@ test('F3 ③：**多条**坏记录 + 跨表（memories 与 persona_history）⇒
     history: [BAD_HISTORY, {
       at: '2026-10-04T00:00:00.000Z',
       source: 'user',
-      path: 'identityCard.fields.姓名',
+      path: 'foundation.fields.姓名',
       previous: '旧名字',
       reason: 'superseded',
     }],

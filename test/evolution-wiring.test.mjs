@@ -105,13 +105,14 @@ function boot(options = {}) {
 
   const module = installEvolution(ctx, log, {
     documents: () => documents,
-    enabled: () => true,
+    enabled: options.enabled ?? (() => true),
     wake: () => ({ maxPerDay: 8, minGapMinutes: 40, maxGapMinutes: 150 }),
     timeZone: () => 'UTC',
     started: () => true,
     userName: () => '小明',
     homeDir: () => undefined,
     room: () => '',
+    ...(options.timeBase === undefined ? {} : { timeBase: options.timeBase }),
     writeSettings: async (patch) => {
       written.push(patch)
     },
@@ -144,6 +145,36 @@ test('装配：整模块装得上，工作台命名空间挂到数据面，句�
     assert.equal(typeof booted.module.setEnabled, 'function')
     assert.equal(typeof booted.module.energyNow, 'function')
     assert.ok(booted.plane.mounted().includes(EVOLUTION_NAMESPACE), '自进化的命名空间应挂到数据面')
+  } finally {
+    await booted.dispose()
+  }
+})
+
+test('重投影：时间基准变了，refresh() 必须把面板那一格刷过来', async () => {
+  // 这条钉的是 2026-12-04 的真机症状：进程时区切到 Asia/Shanghai 了，
+  // 工作台还写着 UTC —— 因为 `refresh()` 当时只走 `arm()`，而 `arm()` 在
+  // "模块关着 / 正在排 / 被压住" 这几条路上是**直接返回**的，一条投影都不会写。
+  let on = true
+  let zone = 'UTC'
+  const booted = boot({
+    enabled: () => on,
+    timeBase: () => ({ effective: zone, source: 'default' }),
+  })
+  try {
+    await flushMicrotasks()
+    assert.equal(booted.documents.peek(EVOLUTION_NAMESPACE).timeBase.effective, 'UTC', '初始应投影成 UTC')
+
+    // 让 `arm()` 走"模块关着就返回"那条路：这正是真机上那次没刷新面板的形状。
+    on = false
+    zone = 'Asia/Shanghai'
+    await booted.module.refresh('时间基准变化')
+    await flushMicrotasks()
+
+    assert.equal(
+      booted.documents.peek(EVOLUTION_NAMESPACE).timeBase.effective,
+      'Asia/Shanghai',
+      '时间基准变了，面板必须跟着变（不能因为 arm 提前返回就不投影）',
+    )
   } finally {
     await booted.dispose()
   }

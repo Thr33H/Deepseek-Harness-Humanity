@@ -267,7 +267,7 @@ test('只有我们自己的调度消息算醒来：你给自己排的提醒不�
 
 test('房间里不许把**我们自己发的**通道消息滤掉（日记提醒就是这么丢的）', () => {
   const collect = { source: { kind: 'schedule' }, content: [{ type: 'text', text: '[收账] 一天结束了。' }] }
-  const tell = { source: { kind: 'schedule' }, content: [{ type: 'text', text: '[你主动找他] 你现在想跟他说一句话。' }] }
+  const tell = { source: { kind: 'schedule' }, content: [{ type: 'text', text: '[你主动找对方] 你现在想跟他说一句话。' }] }
   const wake = { source: { kind: 'schedule' }, content: [{ type: 'text', text: `${WAKE_MARKER} 现在…` }] }
   const noise = { source: { kind: 'schedule' }, content: [{ type: 'text', text: '你的定时任务已被修改' }] }
   const room = withoutScheduleNoise([collect, tell, wake, noise], true)

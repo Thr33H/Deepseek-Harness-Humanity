@@ -1,30 +1,32 @@
 /**
- * 人格内部**语义冲突**的钉子（`conflicts.ts` + 写入校验）。
+ * 卡内**语义冲突**的钉子（`conflicts.ts` + 写入校验）。
  *
  * 为什么单独一组：这个判据的两端都是"宁可漏报"——
  * - 漏报的代价：两条矛盾同时进提示词，行为随机（就是本组要修的病）；
  * - 误报的代价：对方正常的保存被拦下，还被告知"这两条打架了"，而它们根本不相干。
  *
  * 所以这里**正反两面都钉**：该抓的抓，不该抓的（相似度不够、极性相同、分处两节）一条都不许抓。
+ * 拆分之后判据本身没变，变更的只是它作用在灵魂卡（`soul.sections`）上、代码是 `card.item-conflict`。
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { conflicts, findConflicts, normalizeForConflict } from '../lib/persona/conflicts.js'
-import { createDefaultPersona } from '../lib/persona/model.js'
-import { normalizePersona } from '../lib/persona/normalize.js'
-import { validatePersona } from '../lib/persona/validate.js'
+import { emptySoul } from './helpers/persona-fake.mjs'
+import { fillSoulCore } from './helpers/persona-fake.mjs'
+import { validateSoul } from '../lib/persona/validate.js'
 
-/** 造一份"已封存、信息里有一节"的文档。 */
-function personaWith(title, items) {
-  const doc = createDefaultPersona()
-  doc.identityCard.fields[0].value = '小安'
-  doc.identityCard.initializedAt = '2026-11-01T00:00:00.000Z'
-  doc.identityCard.sealedAt = '2026-11-01T00:00:00.000Z'
-  const section = doc.mutableLayer.sections.find((item) => item.title === title)
-  if (section === undefined) doc.mutableLayer.sections.push({ title, items })
+/** 造一张"已出生、某一节有这些条目"的灵魂卡。 */
+function soulWith(title, items) {
+  const soul = emptySoul()
+  soul.foundation.fields[0].value = '小安'
+  soul.foundation.initializedAt = '2026-12-01T00:00:00.000Z'
+  soul.foundation.sealedAt = '2026-12-01T00:00:00.000Z'
+  fillSoulCore(soul)
+  const section = soul.sections.find((entry) => entry.title === title)
+  if (section === undefined) soul.sections.push({ title, items })
   else section.items = items
-  return doc
+  return soul
 }
 
 /** 取出结论里的代码。 */
@@ -59,43 +61,44 @@ test('findConflicts 给出的是下标对，且左小右大', () => {
 /* ───────────────────────── 写入校验 ───────────────────────── */
 
 test('Agent 写入矛盾两条 ⇒ 拒绝，并指明是哪两条、留哪条', () => {
-  const prev = personaWith('对TA的称呼', ['叫老板'])
-  const next = personaWith('对TA的称呼', ['叫老板', '不准叫老板'])
+  const prev = soulWith('行为边界', ['叫老板'])
+  const next = soulWith('行为边界', ['叫老板', '不准叫老板'])
 
-  const validation = validatePersona(normalizePersona(next), normalizePersona(prev), 'agent')
+  const validation = validateSoul(next, prev, 'agent')
 
   assert.equal(validation.ok, false, '不能让两条矛盾同时进提示词')
-  assert.deepEqual(codesOf(validation), ['mutable.item-conflict'])
+  assert.deepEqual(codesOf(validation), ['card.item-conflict'])
+  assert.equal(validation.issues[0].path, 'soul.sections.行为边界.items')
   assert.match(validation.issues[0].message, /叫老板/)
   assert.match(validation.issues[0].message, /留哪一条/)
 })
 
 test('祖父化：两条本来就都在（旧账）⇒ 不拦这次无关的保存', () => {
-  const prev = personaWith('说话风格', ['叫老板', '不准叫老板'])
-  const next = personaWith('说话风格', ['叫老板', '不准叫老板', '话少'])
+  const prev = soulWith('说话风格', ['叫老板', '不准叫老板'])
+  const next = soulWith('说话风格', ['叫老板', '不准叫老板', '话少'])
 
-  const validation = validatePersona(normalizePersona(next), normalizePersona(prev), 'agent')
+  const validation = validateSoul(next, prev, 'agent')
 
   assert.equal(validation.ok, true, '旧矛盾不该变成"一个字都存不进去"的死结')
   assert.deepEqual(codesOf(validation), [])
 })
 
 test('对方在工作台里的编辑不受这条约束（他的卡他做主）', () => {
-  const prev = personaWith('说话风格', ['叫老板'])
-  const next = personaWith('说话风格', ['叫老板', '不准叫老板'])
+  const prev = soulWith('说话风格', ['叫老板'])
+  const next = soulWith('说话风格', ['叫老板', '不准叫老板'])
 
-  const validation = validatePersona(normalizePersona(next), normalizePersona(prev), 'user')
+  const validation = validateSoul(next, prev, 'user')
 
   assert.equal(validation.ok, true)
-  assert.equal(codesOf(validation).includes('mutable.item-conflict'), false)
+  assert.equal(codesOf(validation).includes('card.item-conflict'), false)
 })
 
 test('分处两节不判冲突（结构是对方分的）', () => {
-  const prev = personaWith('说话风格', ['叫老板'])
-  const next = personaWith('说话风格', ['叫老板'])
-  next.mutableLayer.sections.find((item) => item.title === '行为边界').items = ['不准叫老板']
+  const prev = soulWith('说话风格', ['叫老板'])
+  const next = soulWith('说话风格', ['叫老板'])
+  next.sections.find((entry) => entry.title === '行为边界').items = ['不准叫老板']
 
-  const validation = validatePersona(normalizePersona(next), normalizePersona(prev), 'agent')
+  const validation = validateSoul(next, prev, 'agent')
 
   assert.equal(validation.ok, true)
 })

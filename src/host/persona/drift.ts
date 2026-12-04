@@ -3,9 +3,9 @@
  *
  * ### 它是什么、不是什么
  *
- * - **不是**她能在会话里调的开关，也没有工具可调 —— 性格要是能随时调，等于随时给自己换人设，
+ * - **不是**TA能在会话里调的开关，也没有工具可调 —— 性格要是能随时调，等于随时给自己换人设，
  *   与"底色封存"直接冲突（用户 2026-11-23 明确不要自调节入口）。
- * - **是**一轮对话结束后、系统按已经发生的事折算出来的**极小一步**。她自己察觉不到 ——
+ * - **是**一轮对话结束后、系统按已经发生的事折算出来的**极小一步**。TA自己察觉不到 ——
  *   人也察觉不到自己的性格正在变。
  * - 状态只有**一份**（写在人格文档的 `character` 层里，不按会话分），与情绪"全局一份"同一原则。
  *
@@ -27,7 +27,7 @@
  * @module humanity/persona/drift
  */
 import { CHARACTER_AXES, type CharacterAxisKey } from './constants.js'
-import type { PersonaDocument } from './types.js'
+import type { SoulDocument } from './types.js'
 
 /** 一次推动的幅度。0.005 ≈ 范围（0.25）的 2%，走完整个范围要几十次同类经历。 */
 export const DRIFT_STEP = 0.005
@@ -65,14 +65,14 @@ const PLEASANT = new Set(['joy', 'trust', 'anticipation'])
  * @returns 每根轴要加多少（没有就不出现；每根轴已夹到 ±一步）。
  */
 export function nudgesOf(input: DriftInput): Partial<Record<CharacterAxisKey, number>> {
-  /** 被"人"刺痛（冲着她来的）：影响她怎么待人。 */
+  /** 被"人"刺痛（冲着TA来的）：影响TA怎么待人。 */
   let stungByPerson = false
-  /** 被"事"刺痛（外面的世界、她自己的挫折）：不该影响她怎么待人。 */
+  /** 被"事"刺痛（外面的世界、TA自己的挫折）：不该影响TA怎么待人。 */
   let stungByWorld = false
   let intimate = false
   let novel = false
   for (const shift of input.shifts) {
-    // 回声（想起旧事）与"替你难过"不算发生在她身上的事，不推动性格。
+    // 回声（想起旧事）与"替你难过"不算发生在TA身上的事，不推动性格。
     if (shift.vicarious === true || shift.echo === true) continue
     const delta = Number(shift.delta)
     if (!Number.isFinite(delta) || delta === 0) continue
@@ -80,10 +80,10 @@ export function nudgesOf(input: DriftInput): Partial<Record<CharacterAxisKey, nu
     if (stinging) {
       /**
        * 为什么按对象分开记：**宜人性说的是"怎么待人"**。
-       * 你气她一句会让她对人更紧一点；看到一条她看不惯的帖子、或对自己失望，
-       * 只该让她的稳定性和开放性动 —— 世界的破事不该让她对你更坏
+       * 你气TA一句会让TA对人更紧一点；看到一条TA看不惯的帖子、或对自己失望，
+       * 只该让TA的稳定性和开放性动 —— 世界的破事不该让TA对你更坏
        * （设计方案 §6.3 记着这条缺陷，2026-11-24 拆开）。
-       * 取不到对象时按"人"算：那是唯一会让她调整待人的情形。
+       * 取不到对象时按"人"算：那是唯一会让TA调整待人的情形。
        */
       if (shift.target === 'world' || shift.target === 'self') stungByWorld = true
       else stungByPerson = true
@@ -130,9 +130,9 @@ export function nudgesOf(input: DriftInput): Partial<Record<CharacterAxisKey, nu
 
 /** 把累积的推动写进文档（纯函数：返回新文档，不改传入的那份）。 */
 export function applyDrift(
-  doc: PersonaDocument,
+  doc: SoulDocument,
   accumulated: Partial<Record<CharacterAxisKey, number>>,
-): { document: PersonaDocument; changed: boolean } {
+): { document: SoulDocument; changed: boolean } {
   const layers = doc.character
   if (layers === undefined || layers === null || layers.derivedAt === '') return { document: doc, changed: false }
   let changed = false

@@ -19,7 +19,7 @@ import { headingWithHint, panel, panelTitle, toolbar } from '../styles.js'
 
 import { NS } from '../locales.js'
 import type { MemoryWorkbenchController } from '../memory-controller.js'
-import type { Translate } from '../PersonaIssues.js'
+import type { Translate } from '../CardIssues.js'
 import type { MemoryEntryView } from '../memory-document.js'
 import { policyOf, type ModePolicy } from '../mode.js'
 import { useVisibleRefresh } from '../use-visible-refresh.js'

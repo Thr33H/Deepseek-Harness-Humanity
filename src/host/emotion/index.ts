@@ -79,10 +79,10 @@ export interface EmotionDeps {
 
 /** 情绪模块句柄。 */
 /**
- * 她独处时的自评结果。
+ * TA独处时的自评结果。
  *
  * 为什么要回报而不是只写日志：日志进不了 `docker logs`，"没有感觉"与"这条路坏了"
- * 在外部完全分不出来（2026-11-24 真机：她搜完网页，情绪条数 0）。
+ * 在外部完全分不出来（2026-11-24 真机：TA搜完网页，情绪条数 0）。
  */
 export interface OwnAppraisalResult {
   kind: 'skipped' | 'no-feeling' | 'applied'
@@ -108,11 +108,11 @@ export interface EmotionModule {
    * @param now - 事件时刻。
    */
   /**
-   * 她自己的见闻 → 情绪（她自己房间里看到、读到的东西）。
+   * TA自己的见闻 → 情绪（TA自己房间里看到、读到的东西）。
    *
    * 只产出对事（world）或对自己（self）的情绪；模型若给了"冲对方"的条目会被滤掉 ——
-   * 对方不在场，没有人对她做了什么。
-   * @param text - 她看到的内容（调用方已压短）。
+   * 对方不在场，没有人对TA做了什么。
+   * @param text - TA看到的内容（调用方已压短）。
    */
   appraiseOwn(text: string): Promise<OwnAppraisalResult>
   pulse(input: EmotionPulse, now?: string): Promise<void>
@@ -236,7 +236,7 @@ export function installEmotion(
   /**
    * 实验模式：直接把一条情绪的强度写成指定值。
    *
-   * 走**同一条队列**（与评估并发会得到半份真相），并且把她点过的那一条记进 `lastTouched` ——
+   * 走**同一条队列**（与评估并发会得到半份真相），并且把TA点过的那一条记进 `lastTouched` ——
    * 那一格是"本轮刚动过，豁免对冲压制"。不记的话，填 70 可能被相反的情绪压成 30，
    * 用户会以为"填了没生效"。
    * @param request - 命令槽那一条（`op: 'set'`，`value` 是 JSON）。
@@ -412,10 +412,10 @@ export function installEmotion(
         { text, state: settle(current, at, deps.energy?.()), stance: stance() },
         { onWarn: (warning) => log.warn(warning) },
       )
-      // 没有可用的情绪就当没发生：她看了一段东西而"没什么感觉"是完全正常的结果。
+      // 没有可用的情绪就当没发生：TA看了一段东西而"没什么感觉"是完全正常的结果。
       if (pulse === undefined) return { kind: 'no-feeling', count: 0, targets: [] }
       await runPulse(pulse, at)
-      // 把"产生了什么"回报给调用方：她独处时的自评原来只进日志，而日志看不见 ——
+      // 把"产生了什么"回报给调用方：TA独处时的自评原来只进日志，而日志看不见 ——
       // 于是"没有感觉"与"这条路坏了"在外部完全分不出来（2026-11-24 真机）。
       const targets = [...new Set(pulse.shifts.map((shift) => String(shift.target ?? '')))]
       return { kind: 'applied', count: pulse.shifts.length, targets }
@@ -463,12 +463,12 @@ export function installEmotion(
 
   // 注入：只在沉浸模式下往这一轮追一条提醒；后台评估与它共用同一个模型入口。
   /**
-   * 她的**立场**：现读人格命名空间，取会改变"这件事意味着什么"的那几样
+   * TA的**立场**：现读人格命名空间，取会改变"这件事意味着什么"的那几样
    * （性格 / 偏好 / 底线 / 关系 / 称呼）。读人格要走已接上的设置句柄 ——
    * 那个句柄住在 `section.read` 里（见 `section.ts` 的说明）。
    */
   const stance = stanceReader((ns) => section.read(ns))
-  /** 后台模型调用口：注入里的评估与"她自己看到的东西"的评估共用一份。 */
+  /** 后台模型调用口：注入里的评估与"TA自己看到的东西"的评估共用一份。 */
   const llm = createLlmAccess(ctx, log)
   const disposeInjection = installEmotionInjection(ctx, log, {
     enabled: () => enabled,
@@ -483,7 +483,7 @@ export function installEmotion(
   /**
    * 保底采样：每 30 分钟记一笔。
    *
-   * 光靠"状态变了才记"是不够的 —— 她安静一个下午，情绪不会变，于是这段空白在时间轴上
+   * 光靠"状态变了才记"是不够的 —— TA安静一个下午，情绪不会变，于是这段空白在时间轴上
    * 就没有任何点，曲线会把"一直很平静"画成"这段时间没数据"。
    *
    * 30 分钟一次、每次只写几百字节，对存储没有压力；`recordHistory` 自己会判断

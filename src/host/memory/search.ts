@@ -1,15 +1,15 @@
 /**
- * 检索：此刻她"想得起来"哪几条（**纯函数**，不碰存储）。
+ * 检索：此刻TA"想得起来"哪几条（**纯函数**，不碰存储）。
  *
  * ### 为什么不用向量
  *
  * 单用户、几千条、一年增长不到 3000 行 —— 这个量级上关键词重合 + 强度 + 心情已经够用，
- * 而向量要额外的模型调用、要维护索引、还会让"她为什么想起这条"变得无法解释。
+ * 而向量要额外的模型调用、要维护索引、还会让"TA为什么想起这条"变得无法解释。
  *
  * ### 分数拆成三块，不合成一个黑箱
  *
  * 「相关」「还牢不牢」「跟此刻的心情对不对味」是三件不同的事。工作台要能回答
- * "她这会儿为什么带进这一条"，所以三块分开返回，合成只是最后一步。
+ * "TA这会儿为什么带进这一条"，所以三块分开返回，合成只是最后一步。
  * @module humanity/memory/search
  */
 import { IDENTITY_HINTS, MIN_SHARED_RELEVANCE, MIN_SHARED_TOKENS, RELEVANCE_THRESHOLD } from './constants.js'
@@ -17,7 +17,7 @@ import { isFaded, strengthAt } from './decay.js'
 import { foldedIds } from './tiers.js'
 import type { MemoryHit, MemoryMood, MemoryRecord } from './types.js'
 
-/** 三块的权重：相关最重要，其次是她还记不记得住，最后是心情。 */
+/** 三块的权重：相关最重要，其次是TA还记不记得住，最后是心情。 */
 const WEIGHT = { relevance: 0.55, strength: 0.3, mood: 0.15 } as const
 
 /** 中文按双字切、英文按词切；标点与空白丢掉。 */
@@ -104,14 +104,14 @@ function moodOf(record: MemoryRecord, mood: MemoryMood | undefined): number {
 }
 
 /**
- * 她此刻**最牢的那几条**（不看当前这句话）。
+ * TA此刻**最牢的那几条**（不看当前这句话）。
  *
  * ### 为什么需要这条"不看问题"的路
  *
  * 纯关键词检索有个死穴：它能回答"你还记得小明吗"，却回答不了"**你还记得我吗**" ——
- * 后者一个具体的词都没提，和任何记忆都不重合，于是命中 0 条，她就说"第一次见面"。
+ * 后者一个具体的词都没提，和任何记忆都不重合，于是命中 0 条，TA就说"第一次见面"。
  *
- * 而人不是这样：醒来的时候不会先想"对方今天要聊什么"才决定想起谁。**她本来就该记得你。**
+ * 而人不是这样：醒来的时候不会先想"对方今天要聊什么"才决定想起谁。**TA本来就该记得你。**
  * 所以新会话的第一句、以及"查不到直接相关"的时候，都要退回这条路。
  * @param records - 候选记忆。
  * @param limit - 最多几条。
@@ -123,7 +123,7 @@ export function strongest(records: readonly MemoryRecord[], limit: number, now: 
   // 已经被归拢成"那阵子"的，不再单独出现：概括已经代表它们了。
   const folded = foldedIds(records)
   for (const record of records) {
-    // 已经淡到快没了的，不算"她还记得"；已经被归拢进"那阵子"的，也不再单独出现。
+    // 已经淡到快没了的，不算"TA还记得"；已经被归拢进"那阵子"的，也不再单独出现。
     if (folded.has(record.id)) continue
     const strength = strengthAt(record, now)
     if (isFaded(strength)) continue
@@ -133,9 +133,9 @@ export function strongest(records: readonly MemoryRecord[], limit: number, now: 
 
   // 「对方是谁」的那一条提到最前。
   //
-  // 为什么不让它按强度排队：一句"他叫小明、是男生"的强度往往不高（一次自我介绍没有多少情绪），
-  // 会被"他靠得很近"这种强记忆挤下去 —— 于是她知道"有人亲过她"，却不知道眼前这个人是谁，
-  // 整场对话把他当陌生人（2026-11-21 真机）。
+  // 为什么不让它按强度排队：一句"对方叫小明、是男生"的强度往往不高（一次自我介绍没有多少情绪），
+  // 会被"对方靠得很近"这种强记忆挤下去 —— 于是TA知道"有人亲过TA"，却不知道眼前这个人是谁，
+  // 整场对话把对方当陌生人（2026-11-21 真机）。
   const isIdentity = (record: MemoryRecord): boolean =>
     record.about === 'user' && IDENTITY_HINTS.some((hint) => record.what.includes(hint))
   const anchorAt = hits.findIndex((hit) => isIdentity(hit.record))

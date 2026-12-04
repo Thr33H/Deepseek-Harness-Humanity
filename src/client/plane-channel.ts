@@ -60,6 +60,11 @@ export interface PlaneChannel {
     patch: Record<string, unknown>,
     expectedRevision: number | undefined,
   ): Promise<RemoteOutcome<NamespaceView>>
+  /**
+   * 请求封存（一辈子一次）：宿主跑完整条流程（调一次模型、写两张卡、落封存标记），
+   * 回来时把两张卡的最新投影一起带回。
+   */
+  seal(): Promise<RemoteOutcome<DescribeResult>>
 }
 
 /** 低层 RPC 调用面（只声明我们用到的那一个方法）。 */
@@ -116,5 +121,6 @@ export function createPlaneChannel(rpc: RpcCaller): PlaneChannel {
       settle(ns, await call<NamespaceView>('replace', { ns, section, expectedRevision })),
     update: async (ns, patch, expectedRevision) =>
       settle(ns, await call<NamespaceView>('update', { ns, patch, expectedRevision })),
+    seal: () => call<DescribeResult>('seal', {}),
   }
 }

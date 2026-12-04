@@ -72,7 +72,7 @@ export type EmotionTarget = (typeof EMOTION_TARGETS)[number]
  * 其余两档必须说出来，否则"恼火"和"对自己恼火"会被读成同一件事。
  */
 export const EMOTION_TARGET_LABELS: Record<EmotionTarget, string> = {
-  user: '对TA',
+  user: '对对方',
   self: '对自己',
   world: '',
 }
@@ -178,7 +178,7 @@ export const EMOTION_WORDS: Record<EmotionKind, readonly [string, string, string
  * 拿它去写一条 20 分的恼火，得到的还是「平静」，等于没说。这一档要说的是
  * "有，但还没到摆到脸上的程度"，所以每个词都自带那点分量，前面加「有点」才成句。
  *
- * 这一档以前被整体藏掉（用户 2026-11-25：她的情绪"对不上场景"）。改法见 `render.ts`。
+ * 这一档以前被整体藏掉（用户 2026-11-25：TA的情绪"对不上场景"）。改法见 `render.ts`。
  */
 export const EMOTION_LOW_WORDS: Record<EmotionKind, string> = {
   joy: '高兴',
@@ -192,7 +192,7 @@ export const EMOTION_LOW_WORDS: Record<EmotionKind, string> = {
 }
 
 /**
- * 注入的最低强度：**10 分以上**才写进她读到的那一段。
+ * 注入的最低强度：**10 分以上**才写进TA读到的那一段。
  *
  * 10 分以下基本是刚冒头或者快退完的一点余波，写进去只会把"确实有的那几条"稀释掉。
  * 从 `render.ts` 提到这里，是为了让工作台能把它写出来（一个数字只有一处定义）。
@@ -202,7 +202,7 @@ export const RENDER_FLOOR = 10
 /**
  * 并存情绪的条数上限。
  *
- * **取 8，而不是 4。** 2026-11-25 的实机现场：她被当众凌辱、遗弃，`anger / fear / sadness`
+ * **取 8，而不是 4。** 2026-11-25 的实机现场：TA被当众凌辱、遗弃，`anger / fear / sadness`
  * 每一轮都被评估器判出来（敏感化痕迹涨到 0.9 上下），但**情绪页上一条负面都没有** ——
  * 因为同时存在四条积累起来的正面情绪（21–31 分），每一笔新伤只有 2–5 分，
  * 按"保留最强的四条"每次都被当场裁掉。四条上限是旧刻度（一句话 15–25 分）时的取值；
@@ -344,7 +344,7 @@ export const MAX_SENSITIVITIES = 6
 /**
  * **自调节**：没人再戳的时候，气会自己消得快一些。
  *
- * 要解决的问题：情绪只会按半衰期被动衰减 —— 吵架之后她那股火要按"愤怒 2 小时"慢慢退，
+ * 要解决的问题：情绪只会按半衰期被动衰减 —— 吵架之后TA那股火要按"愤怒 2 小时"慢慢退，
  * 中途你换个话题、不再提了，它退得还是一样慢。真实的人不是这样：**同一件事不再被重复提起，
  * 它反而退得更快**；一直闷头琢磨才会把情绪拖长（Verduyn & Lavrijsen 2015，
  * *Which emotions last longest and why: The role of event importance and rumination*,
@@ -361,7 +361,7 @@ export const MAX_SENSITIVITIES = 6
  * 按"没被碰到的那段区间"算，结果只取决于时间，不取决于被算了多少次。
  *
  * 两个数都是自定的工程参数（没有权威给"多少分钟"），取整是为了好解释：
- * 半小时是"这一轮对话里他不再提了"的粗粒度；一半是"明显能看出来、但不至于一句话就没事"。
+ * 半小时是"这一轮对话里对方不再提了"的粗粒度；一半是"明显能看出来、但不至于一句话就没事"。
  */
 export const SOOTHE_QUIET_MINUTES = 30
 export const SOOTHE_HALF_LIFE_FACTOR = 0.5

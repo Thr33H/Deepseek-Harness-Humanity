@@ -1,19 +1,19 @@
 /**
- * 「她主动找你说一句」——待投递的话，与什么时候该送。
+ * 「TA主动找你说一句」——待投递的话，与什么时候该送。
  *
  * ### 为什么需要这一步
  *
- * 她有自己的一天，但她想让**他**知道点什么时，只能写在自己目录里：不翻就等于没有。
- * 这一条路给她一个真正的出口——她留一句，系统挑一个他不会被打断的时刻把它送进
- * 你们的会话，由**她自己开口**（不是一条冷冰冰的通知）。
+ * TA有自己的一天，但TA想让**对方**知道点什么时，只能写在自己目录里：不翻就等于没有。
+ * 这一条路给TA一个真正的出口——TA留一句，系统挑一个对方不会被打断的时刻**叫醒那条会话，
+ * 让TA自己把它说出来**（投递在 `delivery.ts` 的 `sayItNow`）。
  *
  * ### 两条护栏（少一条就变成推销机器人）
  *
  * 1. **一次只说一句**：上一句还没送到，就先不接下一句（免得攒一堆一起砸过去）；
- * 2. **说过了就不追问**：送出去之后那句就没了，她不能连着说第二遍同一件事。
+ * 2. **说过了就不追问**：送出去之后那句就没了，TA不能连着说第二遍同一件事。
  *
  * ⚠️ 原来还有一条"一天最多一次"，2026-11-27 用户要求删掉：
- * "不用给她限制，她想找我就找我"。真机上那条反而逼得她绕道别的工具去找人。
+ * "不用给TA限制，TA想找我就找我"。真机上那条反而逼得TA绕道别的工具去找人。
  * @module humanity/evolution/tell
  */
 import type { DocumentStore } from '../documents.js'
@@ -21,35 +21,35 @@ import { TELL_DOC_KEY, TELL_MAX_CHARS } from './constants.js'
 
 /** 待投递的话与投递痕迹。 */
 export interface TellDoc {
-  /** 她想说的那句（空串 = 只有东西要给他看、没有话）。 */
+  /** TA想说的那句（空串 = 只有东西要给对方看、没有话）。 */
   pending: string
   /**
-   * 她想给他看的那个文件（空串 = 没有）。
+   * TA想给对方看的那个文件（空串 = 没有）。
    *
-   * 只认**她自己目录里的顶层文件名**：她能写的地方就那儿，别的一律当没这个文件。
+   * 只认**TA自己目录里的顶层文件名**：TA能写的地方就那儿，别的一律当没这个文件。
    */
   pendingShow: string
   /** 那句话是什么时候留下的（ISO 8601）。 */
   pendingAt: string
-  /** 上一次真正被送出的时刻 / 那天 / 那句 / 那件东西。 */
+  /** 上一次真正被送出的时刻 / 那句 / 那件东西。 */
   lastAt: string
-  lastDay: string
   lastText: string
-  /** 上一次送出去时她想给他看的东西（空串 = 没带）。 */
+  /** 上一次送出去时TA想给对方看的东西（空串 = 没带）。 */
   lastShow: string
-  /** 上一次没送成的原因（空串 = 一切正常）。 */
+  /**
+   * 上一次投递**没完整送到**的原因（空串 = 一切正常）。
+   *
+   * 两种"不完整"：话写不进会话（那句还在，下一轮心跳再试）；或者写进了会话、
+   * 但没发到对方在用的聊天（那时 `lastAt`/`lastText` 都有值，只有这一格说明渠道为什么没成）。
+   */
   lastReason: string
   /**
-   * 他最后一次"看到了"的时刻（ISO 8601；空串 = 还没看过）。
+   * 对方最后一次"看到了"的时刻（ISO 8601；空串 = 还没看过）。
    *
-   * 判据不是"他点开了页面"，而是**他在那个会话里说过话** —— 他能说话就说明他在，
-   * 那条消息在他面前。比"页面被打开过"诚实。
+   * 判据不是"对方点开了页面"，而是**对方在那个会话里说过话** —— 对方能说话就说明对方在，
+   * 那条消息在对方面前。比"页面被打开过"诚实。
    */
   seenAt: string
-  /** 投递用的那个调度任务 id（复用同一个，别一天长一个）。 */
-  taskId: string
-  /** 那个任务当前指向的会话 id（他换了会话就要新建）。 */
-  taskSession: string
 }
 
 /** 空记录。 */
@@ -58,21 +58,18 @@ export const EMPTY_TELL: TellDoc = {
   pendingShow: '',
   pendingAt: '',
   lastAt: '',
-  lastDay: '',
   lastText: '',
   lastShow: '',
   lastReason: '',
   seenAt: '',
-  taskId: '',
-  taskSession: '',
 }
 
 /**
- * 她最近一次主动说的话，他看过了没有。
+ * TA最近一次主动说的话，对方看过了没有。
  *
- * 「看过」的判据：他在这之后说过话（`seenAt >= lastAt`）。没有那句话时一律算"没有未读"。
+ * 「看过」的判据：对方在这之后说过话（`seenAt >= lastAt`）。没有那句话时一律算"没有未读"。
  * @param doc - 当前记录。
- * @returns 有没有一条他没看过的。
+ * @returns 有没有一条对方没看过的。
  */
 export function unreadOf(doc: TellDoc): boolean {
   if (doc.lastAt === '') return false
@@ -95,13 +92,10 @@ export function readTell(documents: DocumentStore | undefined): TellDoc {
     pendingShow: text('pendingShow'),
     pendingAt: text('pendingAt'),
     lastAt: text('lastAt'),
-    lastDay: text('lastDay'),
     lastText: text('lastText'),
     lastShow: text('lastShow'),
     lastReason: text('lastReason'),
     seenAt: text('seenAt'),
-    taskId: text('taskId'),
-    taskSession: text('taskSession'),
   }
 }
 
@@ -115,11 +109,11 @@ export async function saveTell(documents: DocumentStore | undefined, doc: TellDo
   await documents.write(TELL_DOC_KEY, { ...doc })
 }
 
-/** 她这一次想交出去的东西。 */
+/** TA这一次想交出去的东西。 */
 export interface TellInput {
-  /** 她想说的那句（可以空 —— 只给他看东西也行）。 */
+  /** TA想说的那句（可以空 —— 只给对方看东西也行）。 */
   text?: string
-  /** 她想给他看的那个文件（她自己目录里的顶层文件名）。 */
+  /** TA想给对方看的那个文件（TA自己目录里的顶层文件名）。 */
   show?: string
 }
 
@@ -130,18 +124,18 @@ export type QueueVerdict = { ok: true; text: string; show: string } | { ok: fals
 const MAX_NAME_CHARS = 120
 
 /**
- * 她能不能现在留这一句 / 这一样东西。
+ * TA能不能现在留这一句 / 这一样东西。
  *
- * 没有"一天一次"的限制（2026-11-27 用户要求删掉）。唯一挡她的是：
+ * 没有"一天一次"的限制（2026-11-27 用户要求删掉）。唯一挡TA的是：
  * 上一句还没送出去 —— 一次只说一句，说完了再说下一句。
  * @param doc - 当前记录。
- * @param input - 她想留的内容。
+ * @param input - TA想留的内容。
  * @returns 收下（附修剪后的文本与文件名）或拒绝原因。
  */
 export function canQueue(doc: TellDoc, input: TellInput): QueueVerdict {
   const text = (input.text ?? '').replace(/\s+/g, ' ').trim()
   const show = (input.show ?? '').trim()
-  if (text === '' && show === '') return { ok: false, reason: '要说的话和要给他看的东西，至少得有一个。' }
+  if (text === '' && show === '') return { ok: false, reason: '要说的话和要给对方看的东西，至少得有一个。' }
   if (text.length > TELL_MAX_CHARS) {
     return { ok: false, reason: `太长了（超过 ${TELL_MAX_CHARS} 字）。一两句就够，剩下的留着自己知道。` }
   }
@@ -166,66 +160,18 @@ export type DeliverVerdict =
  * 现在能不能把待投递的话送出去。
  *
  * 这里只判**记录本身**说不说得通（有没有东西、有没有地方可送）。
- * 「他忙不忙」不在这里判：那属于调用方（他那边的会话有没有在跑一轮）。
+ * 「对方忙不忙」不在这里判：那属于调用方（对方那边的会话有没有在跑一轮）。
  *
- * ⚠️ 这里**没有"一天一次"**：2026-11-27 用户明确要求删掉 —— "不用给她限制，她想找我就找我"。
- * 那条护栏是我 0.9.1 自己加的，真机上反而逼得她绕道微信。
+ * ⚠️ 这里**没有"一天一次"**：2026-11-27 用户明确要求删掉 —— "不用给TA限制，TA想找我就找我"。
+ * 那条护栏是我 0.9.1 自己加的，真机上反而逼得TA绕道微信。
  * @param doc - 当前记录。
- * @param talkSessionId - 他最近说话的那个会话（空串 = 还没说过话）。
+ * @param talkSessionId - 对方最近说话的那个会话（空串 = 还没说过话）。
  * @returns 能送（附文本与文件名）或不能送的原因（空串原因 = 还没到时候，不必记）。
  */
 export function canDeliver(doc: TellDoc, talkSessionId: string): DeliverVerdict {
   if (doc.pending === '' && doc.pendingShow === '') return { ok: false, reason: '' }
   if (talkSessionId === '') {
-    return { ok: false, reason: '还没有他跟她说过话的会话，这句话送不出去（等他来一次）。' }
+    return { ok: false, reason: '还没有对方跟TA说过话的会话，这句话送不出去（等对方来一次）。' }
   }
   return { ok: true, text: doc.pending, show: doc.pendingShow }
 }
-
-/**
- * 造"她主动找他"那一段提示词。
- *
- * 为什么要说这么清楚：这条消息在会话里长得像"他发来一句话"。不拆穿，她会以为是他来了，
- * 于是答非所问（同一个坑在"她自己醒来"那里已经踩过一次，见 `wake.ts`）。
- *
- * 带东西给他看时**给绝对路径并让她用 `present`**：`present` 会往它所在的会话追加一条
- * `deliverables/presented`，客户端在这一轮结束后把它渲染成文件卡 —— 他就直接能点开。
- * 沙箱只限制"写"，读不受限（见 `docs/subsystems/sandbox.md`），所以她目录里的文件
- * 在他的会话里也打得开。
- * @param text - 她留的那句（可以为空）。
- * @param show - 她想给他看的文件名（可以为空）。
- * @param showPath - 那个文件的绝对路径（有 `show` 时给）。
- * @returns 投递时用的提示词。
- */
-export function buildTellPrompt(text: string, show = '', showPath = '', userName = ''): string {
-  // 通用插件不能假定对方是谁：称呼从数据来，没设过就写"他"（这一段里"他"是泛指，不是性别）。
-  const who = userName.trim() === '' ? '他' : userName.trim()
-  const lines = [`[你主动找他] 你现在想跟${who}说一句话。`, '']
-  if (text !== '') lines.push(`你想说的是：${text}`, '')
-  if (show !== '') {
-    if (showPath === '') {
-      lines.push(
-        `你还想给${who}看一样东西：${show}（它在你自己的目录里）。`,
-        `说的时候把它的名字带出来，${who}能在页面上的「她留下的东西」里看到它。`,
-        '',
-      )
-    } else {
-      lines.push(
-        `你还想给${who}看一样东西：${show}`,
-        `它的完整路径是：${showPath}`,
-        `**做完这件事之后，用 present 工具把它交给${who}**：files 里填 {"path": "${showPath}"}。`,
-        `这样${who}会在会话里直接看到这个文件，能点开。`,
-        `要是 present 用不了，就在话里把名字说出来，${who}能去页面上的「她留下的东西」里看。`,
-        '',
-      )
-    }
-  }
-  lines.push(
-    `（这条不是${who}发来的：是你自己决定在这会儿找${who}的。）`,
-    '用你自己的话把这句话说出来，一两句就够。',
-    '不要说"这是定时消息"、不要提系统、不要解释你怎么会在这时候出现。',
-    `${who}可能不在；说完了就停，别追问，也别再补一条。`,
-  )
-  return lines.join('\n')
-}
-

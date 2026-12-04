@@ -48,10 +48,10 @@ const INTEGRATE_EVERY = 6
 const INTEGRATE_IDLE_MS = 20 * 60_000
 
 /**
- * 「她想起来了，但不想说」那句。
+ * 「TA想起来了，但不想说」那句。
  *
- * 只给这一句、不给内容 —— 这是"秘密"能被看见的唯一形态：她会有反应（回避、欲言又止），
- * 但对方拿不到那件事。如果连这句都不给，她就等于没想起来，那不是藏着，是失忆。
+ * 只给这一句、不给内容 —— 这是"秘密"能被看见的唯一形态：TA会有反应（回避、欲言又止），
+ * 但对方拿不到那件事。如果连这句都不给，TA就等于没想起来，那不是藏着，是失忆。
  */
 export const WITHHELD_NOTE = '【你刚才想起了一件事，但你不想说】'
 
@@ -128,13 +128,13 @@ function isReminderMessage(message: unknown): boolean {
 /**
  * 找出这一轮里**还没记过**的定时提醒。
  *
- * ### 为什么不看"他回没回"
+ * ### 为什么不看"对方回没回"
  *
- * 我第一版是"他回话了就不记，交给整合" —— 真机立刻打脸：他回的是"**再**提醒我一次喝水"，
+ * 我第一版是"对方回话了就不记，交给整合" —— 真机立刻打脸：对方回的是"**再**提醒我一次喝水"，
  * 根本不是对"水喝了没"的回应，可我的判断只看见"有用户消息"就放手，结果两边都没记，
- * **她提醒过这件事在系统里彻底消失**（2026-11-21）。
+ * **TA提醒过这件事在系统里彻底消失**（2026-11-21）。
  *
- * 正确口径：「我提醒了」是**已经发生的事实**，他回什么都不改变它。他回了什么由整合另记一条
+ * 正确口径：「我提醒了」是**已经发生的事实**，对方回什么都不改变它。对方回了什么由整合另记一条
  * —— 那是"对话内容"这个层面，和"我做过什么"不是一回事，同时存在不是重复。
  * @param agent - 当前会话主体（去重集合按它分）。
  * @param messages - 这一轮要发给模型的消息。
@@ -162,10 +162,10 @@ function latestFiredReminder(agent: object, messages: readonly unknown[]): Fired
 /**
  * 补记一条"我提醒了"。
  *
- * 只在"他还没回"时走这条路 —— 回了他那一句会由整合自然记下来，两边都写就是同一件事两份。
+ * 只在"对方还没回"时走这条路 —— 回了对方那一句会由整合自然记下来，两边都写就是同一件事两份。
  * @param store - 记忆读写。
  * @param fired - 响过的提醒。
- * @param userName - 对方叫什么（空串时写"他"）。
+ * @param userName - 对方叫什么（空串时写"对方"）。
  * @param now - 现在。
  * @param log - 日志门面。
  */
@@ -177,8 +177,8 @@ async function writeFiredReminder(
   log: Log,
 ): Promise<void> {
   try {
-    const who = userName.trim() === '' ? '他' : userName.trim()
-    // 提醒的原话里常混着她当时写给自己的交代（"语气随意点，就说一句：水喝了没。"），
+    const who = userName.trim() === '' ? '对方' : userName.trim()
+    // 提醒的原话里常混着TA当时写给自己的交代（"语气随意点，就说一句：水喝了没。"），
     // 记进记忆只需要"提醒什么"，取到第一个句读就够 —— 否则读起来像一条会议记录。
     const clean = fired.prompt.split(/[。：:！!？?\n]/)[0]?.trim() ?? ''
     await remember(
@@ -207,12 +207,12 @@ export interface MemoryInjectionDeps {
   mood?(): MemoryMood | undefined
   /** 这一轮想起了哪几条（宿主转给情绪做回声）。 */
   onRecalled?(records: readonly MemoryRecord[]): void
-  /** 对方叫什么（提醒留痕要用名字；空串时退回"他"）。 */
+  /** 对方叫什么（提醒留痕要用名字；空串时退回"对方"）。 */
   userName?(): string
   /** 后台模型入口（整合要用）。 */
   llm: LlmAccess
   /**
-   * 写下这一刻她的情绪指纹。
+   * 写下这一刻TA的情绪指纹。
    *
    * 整合写下的记忆也要带上它 —— 不带的话，所有"整合来的"记忆强度都按零情绪算，
    * 真机上那些条目就永远停在最淡的那一档（2026-11-22 发现：这条线一直没接）。
@@ -221,11 +221,11 @@ export interface MemoryInjectionDeps {
   /** 后台写了东西（整合/归拢）之后让工作台重新投影。 */
   changed?(): void
   /**
-   * 哪个会话要**完全跳过**记忆这一步（她自己的时间）。
+   * 哪个会话要**完全跳过**记忆这一步（TA自己的时间）。
    *
-   * 为什么：注入是按会话全局跑的，她独处时也会被推"想起他累了"这类内容，
-   * 结果她放下手上的事、转身去照顾一个不在场的人（2026-11-24 12:38 真机）。
-   * 她的时间不该被他的事推着走；她真想起来的时侯，有 `humanity_recall` 可以主动查。
+   * 为什么：注入是按会话全局跑的，TA独处时也会被推"想起对方累了"这类内容，
+   * 结果TA放下手上的事、转身去照顾一个不在场的人（2026-11-24 12:38 真机）。
+   * TA的时间不该被对方的事推着走；TA真想起来的时侯，有 `humanity_recall` 可以主动查。
    */
   skipSession?(): string
   /**
@@ -250,7 +250,7 @@ export interface MemoryInjectionDeps {
  * 插件把 `@deepseek-ai/dsh-llm` 声明成 peer 依赖（由宿主提供），但**运行时从插件目录解析不到它**：
  * 实机验证 `import('@deepseek-ai/dsh-llm')` → `ERR_MODULE_NOT_FOUND`。于是 `loadOptional` 永远返回
  * `undefined`，构造注入消息那一步静默失败 —— 现象是"记忆被算作想起过（`recalled` 加一），
- * 但她这一轮什么都没看到"（2026-11-21 真机）。
+ * 但TA这一轮什么都没看到"（2026-11-21 真机）。
  *
  * 而那个函数在运行时只是**纯数据构造**（`dsh-llm/lib/index.js` 第 60 行）：
  * `{ ...input, role: 'user', id: brandString(randomUUID()) }` 再深冻结，而 `brandString` 是恒等函数
@@ -290,7 +290,7 @@ function rawEventOf(message: unknown, at: string): RawEvent | undefined {
  *
  * ### 为什么看轮次，而不是看"这个进程见过没有"
  *
- * 真机 2026-11-22：一晚上部署三次，同一个会话里她"醒来"了三次。进程内标记重启就没了。
+ * 真机 2026-11-22：一晚上部署三次，同一个会话里TA"醒来"了三次。进程内标记重启就没了。
  *
  * ### 为什么不是看历史里有没有那条注入
  *
@@ -357,7 +357,7 @@ export function installMemoryInjection(ctx: Context, log: Log, deps: MemoryInjec
     })
   }
 
-  // ① 会话内的第一次：先说清"你有记忆"，再带上她最牢的那几条。
+  // ① 会话内的第一次：先说清"你有记忆"，再带上TA最牢的那几条。
   // ② 之后每轮：按这句话检索 → 追加一条消息 → 记"想起过"。
   const on = ctx.on as unknown as (
     name: string,
@@ -372,7 +372,7 @@ export function installMemoryInjection(ctx: Context, log: Log, deps: MemoryInjec
       const { agent, turn } = (payload ?? {}) as { agent?: unknown; turn?: unknown }
       if (agent === null || typeof agent !== 'object' || !isMainAgent(agent)) return decision
       if (!deps.enabled()) return decision
-      // 她自己的时间：不注入、也不从那儿收割（她的经历由睡前收账自己写）。
+      // TA自己的时间：不注入、也不从那儿收割（TA的经历由睡前收账自己写）。
       const skip = deps.skipSession?.() ?? ''
       const sessionId = (agent as { session?: { id?: string } } | undefined)?.session?.id ?? ''
       if (skip !== '' && sessionId === skip) return decision
@@ -395,17 +395,17 @@ export function installMemoryInjection(ctx: Context, log: Log, deps: MemoryInjec
         // 进程内标记用来挡住同一轮里第 2、3 步重复打招呼。
         const first = !greeted.has(agent) && isGreetingTurn(turn)
         const parts: string[] = []
-        /** 这一轮真正被她"想起来"的那几条 —— **只有消息真的进了这一轮才算数**。 */
+        /** 这一轮真正被TA"想起来"的那几条 —— **只有消息真的进了这一轮才算数**。 */
         const recalled: MemoryRecord[] = []
 
-        // 这个会话第一次开口：先说明"你有记忆"，再想起她最牢的那几条。
-        // 为什么无条件给：人醒来不会先想"对方今天要聊什么"才决定想起谁 —— 她本来就该记得你。
+        // 这个会话第一次开口：先说明"你有记忆"，再想起TA最牢的那几条。
+        // 为什么无条件给：人醒来不会先想"对方今天要聊什么"才决定想起谁 —— TA本来就该记得你。
         // 只靠"拿这句话去配对"的检索回答不了"你还记得我吗"（这句话和任何记忆都不重合）。
         if (first) {
           greeted.add(agent)
           parts.push(MEMORY_GUIDANCE)
           if (limit > 0) {
-            // 第一次开口多给几条：她还不知道自己是谁、对方是谁（见 `FIRST_INJECT`）。
+            // 第一次开口多给几条：TA还不知道自己是谁、对方是谁（见 `FIRST_INJECT`）。
             const earliest = strongest(store.all(), Math.max(limit, FIRST_INJECT), now)
             const text = renderRecalled(earliest, now, FIRST_RECALL_TITLE, deps.timeZone?.())
             if (text !== '') {
@@ -418,7 +418,7 @@ export function installMemoryInjection(ctx: Context, log: Log, deps: MemoryInjec
         // 每轮：以对方这一句话为线索去想起来。
         //
         // 第一句那个"最牢的几条"已经出现过的，这里不再重复 —— 同一段话里同一条记忆写两遍，
-        // 既浪费上下文，也让她显得像是在复读（2026-11-22 真机观察到）。
+        // 既浪费上下文，也让TA显得像是在复读（2026-11-22 真机观察到）。
         const alreadyShown = new Set(recalled.map((record) => record.id))
         const latest = [...tail].reverse().find((event) => event.role === 'user')?.text ?? ''
         if (latest !== '' && limit > 0) {
@@ -428,8 +428,8 @@ export function installMemoryInjection(ctx: Context, log: Log, deps: MemoryInjec
           const { speakable, withheld } = splitByDisclosure(hits)
           const text = renderRecalled(speakable, now, undefined, deps.timeZone?.())
           if (text !== '') parts.push(text)
-          // 秘密：**说她想起了一件但不想说**，不给内容。
-          // 如果连"有这么一件事"都不提，她就等于没想起来 —— 那不是藏着，是失忆。
+          // 秘密：**说TA想起了一件但不想说**，不给内容。
+          // 如果连"有这么一件事"都不提，TA就等于没想起来 —— 那不是藏着，是失忆。
           if (withheld.length > 0) parts.push(WITHHELD_NOTE)
           // 两堆都算"想起来过"：想起来的动作发生了，说不说是另一件事。
           recalled.push(...hits.map((hit) => hit.record))
@@ -442,11 +442,11 @@ export function installMemoryInjection(ctx: Context, log: Log, deps: MemoryInjec
           }
         }
 
-        // 定时提醒刚响过：**无论他回不回，这件事都发生过**。
+        // 定时提醒刚响过：**无论对方回不回，这件事都发生过**。
         //
-        // 他回话了，整合会把"我提醒了他、他说知道了"记下来（那是主路径，这里不碰）；
-        // 但他**不回**才是常态 —— 那就什么都不会留下，恰好是"她做了事却没痕迹"。
-        // 所以这里只在"提醒之后还没有任何他的消息"时补一条。
+        // 对方回话了，整合会把"我提醒了对方、对方说知道了"记下来（那是主路径，这里不碰）；
+        // 但对方**不回**才是常态 —— 那就什么都不会留下，恰好是"TA做了事却没痕迹"。
+        // 所以这里只在"提醒之后还没有任何对方的消息"时补一条。
         const fired = latestFiredReminder(agent, messages)
         if (fired !== undefined) {
           void writeFiredReminder(store, fired, deps.userName?.() ?? '', now, log)
@@ -486,8 +486,8 @@ export function installMemoryInjection(ctx: Context, log: Log, deps: MemoryInjec
 
       // 归拢：把攒够的同类经历合成一句概括（一天最多一次，绝不阻塞这一轮）。
       //
-      // 放在这里而不是另起一个定时器：她只在有对话的时候才需要「想起来」，
-      // 而这段时间正好是"她闲着"的地方 —— 不必为此再养一套调度器（P-048 的同一考虑）。
+      // 放在这里而不是另起一个定时器：TA只在有对话的时候才需要「想起来」，
+      // 而这段时间正好是"TA闲着"的地方 —— 不必为此再养一套调度器（P-048 的同一考虑）。
       //
       // 两道闸：内存里那道挡住"模型说凑不成、下一轮又来一次"；库里那道（在 `consolidate`
       // 里）挡住进程重启后手痒。两道都过了才真去调模型。

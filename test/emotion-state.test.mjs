@@ -420,7 +420,7 @@ test('增减：视图把增减带给界面，归零的那条用原来的对象�
 
   const wiped = apply(raised, [{ kind: 'anger', target: 'user', delta: -9, cause: '说开了' }], at(1 / 60))
   const gone = viewOf(wiped).charges.find((charge) => charge.kind === 'anger')
-  assert.equal(gone.target, 'user', '归零之后仍指向"对TA"，不是补出来的"对事"')
+  assert.equal(gone.target, 'user', '归零之后仍指向"对对方"，不是补出来的"对事"')
   assert.equal(Math.round(gone.intensity), 0)
   assert.ok(gone.delta < 0, '箭头要指向减少')
 })

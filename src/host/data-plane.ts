@@ -83,6 +83,14 @@ export interface DataPlane {
    * @returns 退订动作。
    */
   register(namespace: DataNamespace): () => void
+  /**
+   * 注册**封存**这个动作（一辈子一次，整条流程归人格模块）。
+   *
+   * 数据面不 import 任何业务模块：它只把"请求封存"原样交出去，成败由对方回答。
+   * @param sealer - 跑一次封存；失败时给一句能直接给人看的原因。
+   * @returns 退订动作。
+   */
+  registerSealer(sealer: () => Promise<{ ok: true } | { ok: false; reason: string }>): () => void
   /** 已注册的命名空间名（排序后）。 */
   mounted(): string[]
 }
@@ -103,6 +111,7 @@ export class DataPlaneRejected extends Error {
  */
 export class HumanityDataPlane extends TypertRemoteService {
   private readonly namespaces = new Map<string, DataNamespace>()
+  private sealer: (() => Promise<{ ok: true } | { ok: false; reason: string }>) | undefined
 
   /**
    * @param ctx - 本插件的上下文（服务注册在它的 fiber 上，随插件卸载自动摘除）。
@@ -132,6 +141,35 @@ export class HumanityDataPlane extends TypertRemoteService {
   /** 已注册的命名空间名（测试与诊断用）。 */
   mounted(): string[] {
     return [...this.namespaces.keys()].sort()
+  }
+
+  /**
+   * 注册封存动作。
+   * @param sealer - 跑一次封存。
+   * @returns 退订动作。
+   */
+  registerSealer(sealer: () => Promise<{ ok: true } | { ok: false; reason: string }>): () => void {
+    this.sealer = sealer
+    this.log.info('数据面已挂载封存入口（POST /api/humanity/seal）')
+    return () => {
+      if (this.sealer === sealer) this.sealer = undefined
+    }
+  }
+
+  /**
+   * 工作台封存：把请求交给人格模块那条唯一通道，成功返回两张卡的最新投影。
+   *
+   * 为什么返回 `describe()` 而不是只回一句"好了"：客户端写完要用宿主的值重建基线，
+   * 而宿主 → 客户端的推送在第三方插件里没有 seam（见文件头），只能随返回值带回。
+   * @returns 封存之后的两张卡投影（客户端据此刷新，不必再读一次）。
+   */
+  @Remote('seal')
+  async seal(): Promise<DescribeResult> {
+    const sealer = this.sealer
+    if (sealer === undefined) throw new DataPlaneRejected('封存流程还没挂上（人格模块未就绪）')
+    const result = await sealer()
+    if (!result.ok) throw new DataPlaneRejected(result.reason)
+    return this.describe()
   }
 
   /**

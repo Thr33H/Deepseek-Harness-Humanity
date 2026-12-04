@@ -2,15 +2,15 @@
  * 记忆数据模型的**类型**（宿主侧的窄契约）。
  *
  * 一条记忆 = 一段经历。要点永不改写、细节会先丢、强度一直在掉 ——
- * 这三件事构成了"她还记得、但记得没那么清了"。
+ * 这三件事构成了"TA还记得、但记得没那么清了"。
  * @module humanity/memory/types
  */
 import type { MemoryAbout, MemoryCertainty, MemoryTier } from './constants.js'
 
 /**
- * 写下这一刻她的感觉（**历史，不可改写**）。
+ * 写下这一刻TA的感觉（**历史，不可改写**）。
  *
- * 为什么是历史：她当时被那句话刺到，是既成事实，不能因为三天后想通了就抹掉。
+ * 为什么是历史：TA当时被那句话刺到，是既成事实，不能因为三天后想通了就抹掉。
  * "现在再想起这件事是什么感觉"是**另一次计算**（由当前情绪与关系决定），不是改这条记录。
  */
 export interface MemoryFeeling {
@@ -21,16 +21,16 @@ export interface MemoryFeeling {
 }
 
 /**
- * 她的性格里**能参与计算**的那两根轴（0–1）。
+ * TA的性格里**能参与计算**的那两根轴（0–1）。
  *
- * 为什么只拿两根：记忆只需要回答"被冒犯时她有多容易被撼动、她更容易气还是更容易怕"，
+ * 为什么只拿两根：记忆只需要回答"被冒犯时TA有多容易被撼动、TA更容易气还是更容易怕"，
  * 其余两根轴跟这件事没有关系 —— 接口窄一点，接线那边也就不会顺手把别的语义塞进来。
  *
  * 为什么不在记忆里 import 人格模块：模块之间不互相 import（见 `index.ts` 的说明），
  * 人格那边有四根轴，这里只声明自己用得上的两根，由宿主接线时投影过来。
  */
 export interface MemoryCharacter {
-  /** 情绪稳定性（0–1）：越低，同一件事对她的撼动越大。 */
+  /** 情绪稳定性（0–1）：越低，同一件事对TA的撼动越大。 */
   stability: number
   /** 宜人性（0–1）：越高越容易把冒犯接成"受伤"，越低越可能直接恼。 */
   agreeableness: number
@@ -46,7 +46,7 @@ export interface MemoryRecord {
   /** 主键（`globalThis.crypto.randomUUID()`）。 */
   id: string
   /**
-   * 发生了什么，一句话。**永不改写** —— 这是她"还记得这件事"的全部凭据。
+   * 发生了什么，一句话。**永不改写** —— 这是TA"还记得这件事"的全部凭据。
    */
   what: string
   /**
@@ -61,7 +61,7 @@ export interface MemoryRecord {
   about: MemoryAbout
   /** 当时的感觉。 */
   felt: MemoryFeeling
-  /** 她多确定。 */
+  /** TA多确定。 */
   certain: MemoryCertainty
   /** 现在有多牢（0–1）。按幂律随时间掉，被想起时回升。 */
   strength: number
@@ -83,7 +83,7 @@ export interface MemoryRecord {
    * 关系热了降、时间久了降、气消了降。
    */
   cost: number
-  /** 为什么贵（一句她自己的话）。 */
+  /** 为什么贵（一句TA自己的话）。 */
   costWhy: string
   /** 哪一档。 */
   tier: MemoryTier
@@ -116,7 +116,7 @@ export interface MemoryInput {
 }
 
 /**
- * 检索时"她此刻的心情"（心境一致：同向的旧事更容易被想起）。
+ * 检索时"TA此刻的心情"（心境一致：同向的旧事更容易被想起）。
  *
  * 缺席时检索行为与没有这个能力时完全相同 —— 它只是排序上的一个偏向。
  */
@@ -129,6 +129,6 @@ export interface MemoryHit {
   record: MemoryRecord
   /** 综合得分（0–1）。 */
   score: number
-  /** 拆开的三个来源，工作台要显示"她为什么会想起这条"。 */
+  /** 拆开的三个来源，工作台要显示"TA为什么会想起这条"。 */
   parts: { relevance: number; strength: number; mood: number }
 }

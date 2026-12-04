@@ -276,7 +276,7 @@ test('工作台能看到痕迹：按深浅降序，带中文名与对象前缀',
   assert.deepEqual(
     view.sensitivities.map((entry) => [entry.kind, entry.target, entry.label, entry.targetLabel]),
     [
-      ['anger', 'user', '愤怒', '对TA'],
+      ['anger', 'user', '愤怒', '对对方'],
       ['sadness', 'self', '悲伤', '对自己'],
     ],
   )

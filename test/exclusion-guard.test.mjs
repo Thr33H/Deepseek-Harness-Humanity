@@ -4,6 +4,9 @@
  * 用**桩工具**（只借 Humanity 的工具名）而不是真 persona/memory 模块：本 guard 的判据是
  * 「工具名 + 会话 preset」，与工具业务无关；用桩才能把拒绝归因唯一钉到本 guard 上
  * （真工具的函数体与其它 guard 也会产出拒绝文案，归因会糊）。
+ *
+ * 2026-12-01：人格的四个工具是 init / soul_update / soul_profile / identity_update ——
+ * 名单漏一个，那个工具在极简会话里就会照常可用（净室语义只由这张表保证）。
  */
 import assert from 'node:assert/strict'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -16,7 +19,27 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { CLEAN_ROOM_REASON, installExclusionGuard } from '../lib/exclusion-guard.js'
 import { createLog } from '../lib/log.js'
-import { PERSONA_UPDATE_TOOL } from '../lib/persona/update.js'
+import { IDENTITY_UPDATE_TOOL } from '../lib/persona/identity.js'
+import { INIT_TOOL } from '../lib/persona/init.js'
+import { SOUL_PROFILE_TOOL } from '../lib/persona/soul-profile.js'
+import { SOUL_UPDATE_TOOL } from '../lib/persona/soul-update.js'
+
+/** Humanity 的全部模型可见人格工具（与 `exclusion-guard.ts` 的名单同源）。 */
+const PERSONA_TOOLS = [INIT_TOOL, SOUL_UPDATE_TOOL, SOUL_PROFILE_TOOL, IDENTITY_UPDATE_TOOL]
+
+/** 一个桩工具定义（参数/输出都最小，只借名字）。 */
+function stub(name) {
+  return {
+    name,
+    description: 'stub',
+    parameters: { type: 'object', properties: {} },
+    output: {
+      schema: { type: 'object', properties: {} },
+      render: () => ({ type: 'text', text: 'stub-ok' }),
+    },
+    execute: async () => ({}),
+  }
+}
 
 /**
  * 起一套真实工具管线 + 本 guard。
@@ -37,46 +60,23 @@ async function boot(projected) {
   if (projected !== undefined) {
     ctx.provide('sessionProjections', { stateOf: (session) => projected(session) })
   }
-  ctx.tools.register({
-    name: PERSONA_UPDATE_TOOL,
-    description: 'stub',
-    parameters: { type: 'object', properties: {} },
-    output: {
-      schema: { type: 'object', properties: {} },
-      render: () => ({ type: 'text', text: 'stub-ok' }),
-    },
-    execute: async () => ({}),
-  })
-  ctx.tools.register({
-    name: 'stub-platform-tool',
-    description: 'stub',
-    parameters: { type: 'object', properties: {} },
-    output: {
-      schema: { type: 'object', properties: {} },
-      render: () => ({ type: 'text', text: 'platform-ok' }),
-    },
-    execute: async () => ({}),
-  })
+  for (const name of PERSONA_TOOLS) ctx.tools.register(stub(name))
+  ctx.tools.register(stub('stub-platform-tool'))
   installExclusionGuard(ctx, log)
   await new Promise((resolve) => setTimeout(resolve, 0))
 
+  const callRaw = (agent, name) =>
+    ctx.tools.execute({
+      callId: `call-${name}`,
+      name,
+      arguments: {},
+      signal: new AbortController().signal,
+      ...(agent === undefined ? {} : { agent }),
+    })
+
   return {
-    call: (agent) =>
-      ctx.tools.execute({
-        callId: 'call-exclusion',
-        name: PERSONA_UPDATE_TOOL,
-        arguments: {},
-        signal: new AbortController().signal,
-        ...(agent === undefined ? {} : { agent }),
-      }),
-    callRaw: (agent, name) =>
-      ctx.tools.execute({
-        callId: `call-${name}`,
-        name,
-        arguments: {},
-        signal: new AbortController().signal,
-        ...(agent === undefined ? {} : { agent }),
-      }),
+    call: (agent) => callRaw(agent, SOUL_UPDATE_TOOL),
+    callRaw,
     textOf: (result) => result.content.map((block) => block.text ?? '').join('\n'),
     dispose: async () => {
       await ctx.fiber.dispose()
@@ -95,6 +95,19 @@ test('极简会话：Humanity 工具被 guard 拒绝，理由说清为什么与�
     const result = await harness.call(minimalAgent)
     assert.equal(result.isError, true, '净室会话里 Humanity 工具必须失败')
     assert.ok(harness.textOf(result).includes(CLEAN_ROOM_REASON), '拒绝文案必须来自排除 guard 原文')
+  } finally {
+    await harness.dispose()
+  }
+})
+
+test('极简会话：四个工具**一个都不漏**（名单漏一个，那个工具就成了净室后门）', async () => {
+  const harness = await boot(metaOf)
+  try {
+    for (const name of PERSONA_TOOLS) {
+      const result = await harness.callRaw(minimalAgent, name)
+      assert.equal(result.isError, true, `${name} 在极简会话里必须被拒`)
+      assert.ok(harness.textOf(result).includes(CLEAN_ROOM_REASON), `${name} 的拒绝要来自排除 guard`)
+    }
   } finally {
     await harness.dispose()
   }

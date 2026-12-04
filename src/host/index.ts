@@ -15,6 +15,7 @@ import type { Context } from '@deepseek-ai/cordis'
 
 import type { HumanityConfig } from './config.js'
 import { installClock, type Clock } from './clock.js'
+import { installChannel } from './channel.js'
 import { installDataPlane } from './data-plane.js'
 import type { DocumentStore } from './documents.js'
 import { evolutionDeps, emotionDeps, humanityStarted, memoryDeps, personaDeps, type HostState } from './deps.js'
@@ -32,6 +33,8 @@ import { installPresets, type PresetHandle } from './presets.js'
 import { installPromptFilter } from './prompt-filter.js'
 import { createCompatState } from './preset-compat.js'
 import { installSettings, SETTINGS_NAMESPACE } from './settings.js'
+import { installToolsSeam } from './tools-seam.js'
+import { defineSetTimeZoneTool, SET_TIME_ZONE_TOOL } from './tool-time-zone.js'
 import { installMemory } from './memory/index.js'
 import { installPersona } from './persona/index.js'
 import { growDay } from './persona/grow.js'
@@ -40,7 +43,7 @@ import { createLlmAccess } from './llm.js'
 import { installHumanityStore } from './store.js'
 
 export { Config, MODULE_IDS } from './config.js'
-export { PERSONA_NAMESPACE } from './persona/section.js'
+export { IDENTITY_NAMESPACE, SOUL_NAMESPACE } from './persona/document.js'
 export type { HumanityConfig, ModuleId } from './config.js'
 export type { HumanityModule, ModuleRuntimeState, ModuleStatus } from './modules.js'
 
@@ -87,7 +90,7 @@ function createModuleSync(ctx: Context, registry: ModuleRegistry): { sync(next: 
  *
  * 句柄在接线完成前是 undefined —— 那期间的开关变更由装配末尾补的那一次调用覆盖。
  *
- * ⚠️ **人格没封存之前，除人格外一律关着**（用户 2026-11-22 定）：那时她还没有"自己"，
+ * ⚠️ **人格没封存之前，除人格外一律关着**（用户 2026-11-22 定）：那时TA还没有"自己"，
  * 情绪/记忆/自进化都不该工作。封存那一刻由 `onDocumentChanged` 再调一次本函数把它们叫醒。
  * @param state - 宿主状态。
  * @param next - 最新配置。
@@ -121,7 +124,7 @@ function openStore(ctx: Context, log: Log, state: HostState, onDocuments: (docum
     onDocuments(opened.documents)
     // 人格：**必须等这一刻**。命名空间注册得比存储早，那期间 `get()` 返回的是默认文档
     // （`sealedAt` 为空），据此注册工具会把已封存的实例当成未封存 —— 真机表现是
-    // "封存了却还给她 humanity_persona_init"（2026-11-22）。存储就绪后按真实状态重判。
+    // "封存了却还给TA humanity_persona_init"（2026-11-22）。存储就绪后按真实状态重判。
     state.persona?.notifyStoreReady()
     state.memory?.notifyStoreReady()
     // 情绪：装载状态并投影一次（存储未就绪时工作台只显示"平静"）。
@@ -212,33 +215,61 @@ export function apply(ctx: Context, config: HumanityConfig): void {
   if (!settings.attached) modules.sync(config)
 
   /**
-   * 时间基准（2026-11-19）：把浏览器报的时区校准到**整个 Node 进程**。
+   * 时间基准（2026-11-19）：把**选定的时区**落实到整个 Node 进程。
    *
    * 为什么在这儿装、而且只装一次：精力、每日归零、"今天是几号"各算各的本地时间，
    * 容器若是 UTC 就会各错各的；把进程时区校准掉，它们自动一致（详见 `clock.ts`）。
-   * 持久值要等存储打开才读得到 —— 那一步在下面的 `openStore` 回调里。
+   * 选定的值要等存储打开才读得到 —— 那一步在下面的 `openStore` 回调里。
    */
-  const clockHandle = installClock(ctx, log, {
-    documents,
+  const clockHandle = installClock({
     log,
-    // 用户偏好：自动跟浏览器（默认）/ 固定一个时区。现读，改设置立刻生效。
-    preference: () => {
-      const zone = settings.read().timeZone
-      return { auto: zone.auto !== false, zone: zone.fixed }
-    },
+    // 选定的时区（空串 = 还没选）。现读，改设置立刻生效。
+    zone: () => settings.read().timeZone,
     // 生效时区一变就重投影一次：工作台的"时间基准"必须立刻反映真相。
     onChanged: () => {
-      void state.evolution?.refresh().catch((error: unknown) => log.warn('时间基准变化后的重投影失败', error))
+      void state.evolution?.refresh('时间基准变化').catch((error: unknown) => log.warn('时间基准变化后的重投影失败', error))
     },
   })
   clock = clockHandle
-  ctx.effect(() => clockHandle.dispose, 'humanity: 时间基准')
+
+  /**
+   * 时区工具（2026-12-04 对方要求）：让TA自己把钟纠正过来。
+   *
+   * 为什么是工具而不是设置项：时区错的时候**只有对话里看得出来**（对方一句"现在不对"）。
+   * 而且有个死角 —— 只走微信的部署永远学不到浏览器时区，这时她连"该问对方什么"都得靠自己。
+   * 让她在对话里问清楚、自己改掉，比让对方去设置页找一个叫「时间基准」的格子现实。
+   */
+  let dropTimeZoneTool: Disposer | undefined
+  installToolsSeam(
+    ctx,
+    log,
+    (tools, defineTool) => {
+      dropTimeZoneTool = tools.register(
+        defineSetTimeZoneTool(defineTool, {
+          current: () => clockHandle.report().effective,
+          writable: () => settings.attached,
+          // 写设置 → `onChanged` → `clock.reconfigure()` → 进程时区跟着换（P-030 即时生效）。
+          apply: (zone) => settings.write({ timeZone: zone }),
+        }),
+      )
+      log.info(`时区工具已注册（${SET_TIME_ZONE_TOOL}）`)
+    },
+    () => {
+      // 服务摘除先注销再清句柄，否则注册物会指向一个已经死了的服务。
+      dropTimeZoneTool?.()
+      dropTimeZoneTool = undefined
+    },
+  )
+  ctx.effect(() => () => {
+    dropTimeZoneTool?.()
+    dropTimeZoneTool = undefined
+  }, 'humanity: 时区工具')
 
   openStore(ctx, log, state, (documents) => {
     // 旧设置 → 文档表的一次性迁移（幂等、只读源文件、失败显式报错）。
     void migrateLegacyDocuments(documents, log, dshHome())
-    // 上次学到的时区：存储一就绪就先应用，不必等第一条消息。
-    clockHandle.restore()
+    // 选定的时区要等存储打开才读得到：这一刻先应用一次，不必等下一次设置变化。
+    clockHandle.reconfigure()
     // ⚠️ 存储打开是"人格文档真的读得到"的那一刻：在此之前 `section.read()` 拿到的是默认文档
     // （`sealedAt` 为空），预设会按"未封存"注册。`presets` 在这之后才会赋值，用 `?.` 兜住。
     presets?.sync()
@@ -249,8 +280,6 @@ export function apply(ctx: Context, config: HumanityConfig): void {
     // 是同一个模式。这里用 `onChanged` 而不是只调 `syncModulesEnabled`，是为了让批次与工具
     // 注册也一起收敛（它内部就是这两件事）。
     onChanged(settings.read())
-    // 人格数据升级（关系搬家、退役「交付格式」，2026-11-16）：需要文档真的读得到，所以也放在这一刻。
-    void state.persona?.upgrade()
   })
 
   // 净室排除：极简会话拒绝 Humanity 工具（complete 吞 prompt 不吞工具目录，工具层由 guard 兜底）。
@@ -263,23 +292,43 @@ export function apply(ctx: Context, config: HumanityConfig): void {
   // （2026-09-23 真机事故）。preset 兼容性：注入在**首次主 Agent 装配**时用自己的作用域探测
   // 本段是否被 complete 吞掉；探测完成要让工作台重新投影一次，否则警告条要等下一次操作才出现。
   const compat = createCompatState()
-  state.persona = installPersona(ctx, log, personaDeps(settings, state), compat, () => {
+  /** 封存要用的后台模型口：与工作台/对话两条封存路径共用同一份。 */
+  const personaLlm = createLlmAccess(ctx, log)
+  state.persona = installPersona(ctx, log, personaDeps(settings, state, personaLlm), compat, () => {
     void state.memory?.refresh()
     /**
-     * 人格一变（出生、改底色、封存），她的唤醒词要跟着重排。
+     * 人格一变（出生、改底色、封存），TA的唤醒词要跟着重排。
      *
      * 为什么必须在这里：唤醒词是**排队那一刻就写好**的（调度消息是一次性内容）。
-     * 真机 2026-11-25：她封存之后，已经排上的那条唤醒词里还是"对方"——因为那份是
-     * 封存之前渲染的，名字还没写进人格。不让自进化重排一次，她就得带着旧称呼醒第一觉。
+     * 真机 2026-11-25：TA封存之后，已经排上的那条唤醒词里还是"对方"——因为那份是
+     * 封存之前渲染的，名字还没写进人格。不让自进化重排一次，TA就得带着旧称呼醒第一觉。
      */
-    void state.evolution?.refresh().catch((error: unknown) => log.warn('人格变化后的重排失败（下一次醒来会纠回来）', error))
+    void state.evolution?.refresh('人格变化').catch((error: unknown) => log.warn('人格变化后的重排失败（下一次醒来会纠回来）', error))
   })
   // 补齐竞态：`openStore` 在上面（第 223 行）就先跑起来了，存储若开得**比这一行快**，
   // 它那次 `notifyStoreReady()` 打在一个还是 `undefined` 的 persona 上，等于没打。
   // 所以装配完再看一眼：存储已经就绪就立刻补一次（幂等）。
   if (state.store !== undefined) state.persona.notifyStoreReady()
   /**
-   * 自我整理（信息层）：她的这一天 → 明确要求当天落地，其余观察进候选队列。
+   * 工作台的封存入口：`POST /api/humanity/seal` 最后落到人格模块的那条唯一通道上。
+   *
+   * 为什么在这里接线而不是让数据面直接认识人格：数据面只管"把意图交给模块"，
+   * 不 import 任何业务模块；人格模块也不该知道 HTTP。
+   */
+  if (plane !== undefined) {
+    ctx.effect(
+      () =>
+        plane.registerSealer(async () => {
+          const persona = state.persona
+          if (persona === undefined) return { ok: false, reason: '人格模块还没装上' }
+          const result = await persona.seal()
+          return result.ok ? { ok: true } : { ok: false, reason: result.reason }
+        }),
+      'humanity: 封存入口',
+    )
+  }
+  /**
+   * 自我整理（信息层）：TA的这一天 → 明确要求当天落地，其余观察进候选队列。
    *
    * 为什么由宿主接线而不是塞进某个模块：它横跨两块 —— 材料从自进化来，写入落到人格。
    * 让宿主转一手，两个模块就不必互相 import（模块隔离）。
@@ -289,11 +338,17 @@ export function apply(ctx: Context, config: HumanityConfig): void {
     const persona = state.persona
     if (persona === undefined) return
     await growDay(
-      { documents: () => state.store?.documents, section: persona.section, llm: growLlm, log },
+      {
+        documents: () => state.store?.documents,
+        soul: persona.soul,
+        identity: persona.identity,
+        llm: growLlm,
+        log,
+      },
       { material, date, nowIso, timeZone },
     )
   }
-  // 工作台要看的那份：她正攒着什么、上次整理成了什么（读不到就是空，不抛）。
+  // 工作台要看的那份：TA正攒着什么、上次整理成了什么（读不到就是空，不抛）。
   state.growStatus = () => {
     const queue = readGrowQueue(state.store?.documents)
     return {
@@ -308,7 +363,7 @@ export function apply(ctx: Context, config: HumanityConfig): void {
     }
   }
   /**
-   * 从她的候选队列里删掉一条（工作台上那条「删掉」）。
+   * 从TA的候选队列里删掉一条（工作台上那条「删掉」）。
    *
    * 为什么要能删：这些是模型从你们对话里攒出来的观察，攒错一条（把玩笑当喜好）
    * 会一直挂到它自然过期；看着不对就该能立刻拿掉。
@@ -328,13 +383,13 @@ export function apply(ctx: Context, config: HumanityConfig): void {
   // 性格漂移：**累积存在人格文档里**（`character.driftPending`），不是内存变量。
   // 真机 2026-11-24：累积器在内存、门槛是"攒够 0.01 且隔 24 小时"，而一天重启十几次
   // ⇒ 四根轴从早到晚一模一样，性格一次都没动过。
-  // 规则见 `persona/drift.ts`；只由情绪落地的事件推动，不给她任何主动调节的入口。
+  // 规则见 `persona/drift.ts`；只由情绪落地的事件推动，不给TA任何主动调节的入口。
   const onEmotionApplied = (pulse: EmotionPulse, at: string): void => {
     const persona = state.persona
     if (persona === undefined) return
     const nudge = nudgesOf({ shifts: pulse.shifts, warmth: pulse.warmth })
     if (Object.keys(nudge).length === 0) return
-    const document = persona.section.read()
+    const document = persona.soul.read()
     const layers = document.character
     if (layers === undefined) return
     const stored = layers.driftPending ?? { axes: {}, lastFlushAt: '' }
@@ -350,7 +405,7 @@ export function apply(ctx: Context, config: HumanityConfig): void {
     const driftPending = due ? { axes: {}, lastFlushAt: at } : { axes: accumulated, lastFlushAt: stored.lastFlushAt }
     const next = { ...drifted.document, character: { ...layers, driftPending } }
     // 写入失败只是这一步没留下：不重试、不影响对话（与情绪落盘同一条纪律）。
-    void persona.section.write(next, 'agent').catch((error: unknown) => {
+    void persona.soul.write(next, 'agent').catch((error: unknown) => {
       log.warn('性格漂移写入失败（这一步没留下，不影响对话）', error)
     })
   }
@@ -358,22 +413,29 @@ export function apply(ctx: Context, config: HumanityConfig): void {
   state.emotion = installEmotion(ctx, log, emotionDeps(settings, state, clockHandle, onEmotionApplied))
   // 记忆模块：同样一个入口。模式与存储句柄都**现读不缓存**（P-030）。
   state.memory = installMemory(ctx, log, memoryDeps(settings, state, clockHandle))
-  // 自进化（第 0 期）：她的房间 + 一次一约的醒来。跨模块事实全部现读（P-048）。
+  /**
+   * 渠道（2026-12-04）：把TA主动说的那句话交给对方真正在用的聊天。
+   *
+   * 为什么放在自进化之前装：`deliverTell` 要用它，而它自己不依赖任何模块 ——
+   * 没装渠道插件时它就是个空壳（`active()` 为 false），投递照常只落在会话里。
+   */
+  const channel = installChannel(ctx, log)
+  // 自进化（第 0 期）：TA的房间 + 一次一约的醒来。跨模块事实全部现读（P-048）。
   state.evolution = installEvolution(
     ctx,
     log,
     // 预设句柄在下面才赋值（要先有人格可读）；这里只给一个**现取**的入口，不缓存。
-    evolutionDeps(settings, state, clockHandle, dshHome, () => presets?.ready() ?? Promise.resolve()),
+    evolutionDeps(settings, state, clockHandle, channel, dshHome, () => presets?.ready() ?? Promise.resolve()),
   )
   syncModulesEnabled(state, settings.read())
 
   // 预设（2026-11-14）：未封存只有"取内容"的工具，封存后换成沉浸式清单。
   // 必须排在人格/记忆之后 —— 封存状态要能在那一刻读到，工具清单也才完整。
   // 封存状态**现读**人格文档；三个时机会重判：文档写入、命名空间接上、存储打开。
-  presets = installPresets(ctx, log, () => state.persona?.section.read().identityCard.sealedAt !== '')
+  presets = installPresets(ctx, log, () => state.persona?.soul.read().foundation.sealedAt !== '')
   ctx.effect(() => presets?.dispose, 'humanity: 预设卸载')
   if (state.persona !== undefined) {
-    const off = state.persona.section.onDocumentChanged(() => {
+    const off = state.persona.soul.onDocumentChanged(() => {
       presets?.sync()
       // 封存（或解封）就在这一刻发生：把"是否已启动"重新算一遍，其余模块跟着醒来/睡下。
       // 反过来的顺序同样重要 —— 只靠装配时那一次判断，封存后它们永远醒不过来。
@@ -381,12 +443,10 @@ export function apply(ctx: Context, config: HumanityConfig): void {
     })
     ctx.effect(() => off, 'humanity: 预设随封存切换')
     // 启动时"数据可读"比"有写入"更早发生也更关键：那一刻才知道人格到底封没封存。
-    const offAttached = state.persona.section.onAttached(() => {
+    const offAttached = state.persona.soul.onAttached(() => {
       presets?.sync()
       // 命名空间接上（含存储晚就绪）也要重算一次：那时才读得到真实的封存状态。
       syncModulesEnabled(state, settings.read())
-      // 存储可能晚于设置接上；升级是幂等的，两个就绪点各叫一次最省事。
-      void state.persona?.upgrade()
     })
     ctx.effect(() => offAttached, 'humanity: 预设随命名空间接上重判')
   }

@@ -88,7 +88,7 @@ function saveTransfer(transfer: { name: string; mime: string; base64: string }):
   /**
    * 实验模式：直接把精力写成指定值。
    *
-   * 精力**不在情绪文档里**：它存在她自己的状态文档（`humanity-evolution-state`），
+   * 精力**不在情绪文档里**：它存在TA自己的状态文档（`humanity-evolution-state`），
    * 情绪那边只是读过来显示。所以这条命令走自主的命令槽，不走情绪那条。
    * @param value - 0–100 的整数。
    * @returns 命令是否写出去。
@@ -112,7 +112,7 @@ function saveTransfer(transfer: { name: string; mime: string; base64: string }):
   }
 
   /**
-   * 从她的候选队列里删掉一条。
+   * 从TA的候选队列里删掉一条。
    *
    * 客户端只写命令；宿主决定能不能删，并把结果写回通知（与"翻开日记""改次数上限"同一条路）。
    * @param text - 那条观察的原文。
@@ -138,7 +138,7 @@ function saveTransfer(transfer: { name: string; mime: string; base64: string }):
   }
 
   /**
-   * 下载她目录里的一个文件。
+   * 下载TA目录里的一个文件。
    *
    * 宿主把字节放进**一次性**的 `transfer` 里下发（数据面只有三个方法，新开一条下载路由要动协议）；
    * 客户端把它变成 Blob 交给浏览器。拿不到就返回 false，不假装成功。

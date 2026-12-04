@@ -31,7 +31,7 @@ import { MemoryPage } from '../pages/Memory.js'
 import { OverviewPage } from '../pages/Overview.js'
 import { SettingsPage } from '../pages/Settings.js'
 import { SoulPage } from '../pages/Soul.js'
-import type { PersonaWorkbenchController } from '../persona-controller.js'
+import type { IdentityWorkbenchController, SoulWorkbenchController } from '../persona-controller.js'
 import type { SettingsWorkbenchController } from '../settings-controller.js'
 import { column, navBar, navGrid, page as pageStyle, subtitle, title, titleRow } from '../styles.js'
 
@@ -59,7 +59,9 @@ const PAGE_HINT = {
 
 /** 工作台属性：座位注入的字典，加上闭包递进来的控制器。 */
 export interface WorkbenchProps extends PropsLocale<typeof NS> {
-  persona: PersonaWorkbenchController
+  /** 灵魂卡（她是谁）与身份卡（面前的人是谁）：两份数据、两个控制器。 */
+  soul: SoulWorkbenchController
+  identity: IdentityWorkbenchController
   emotion: EmotionWorkbenchController
   memory: MemoryWorkbenchController
   evolution: EvolutionWorkbenchController
@@ -68,9 +70,9 @@ export interface WorkbenchProps extends PropsLocale<typeof NS> {
 
 /**
  * 工作台外壳。
- * @param props - 字典座位与五个控制器。
+ * @param props - 字典座位与六个控制器。
  */
-export function Workbench({ t, persona, emotion, memory, evolution, settings }: WorkbenchProps) {
+export function Workbench({ t, soul, identity, emotion, memory, evolution, settings }: WorkbenchProps) {
   const [current, setCurrent] = useState<PageId>(DEFAULT_PAGE)
 
   // 设置控制器是模式的唯一来源：它读的是宿主那份配置，不是本地状态。
@@ -82,11 +84,31 @@ export function Workbench({ t, persona, emotion, memory, evolution, settings }: 
   // 时间基准的真相住在自主那一份投影里（时区决定"她的一天"从几点开始），设置页只负责显示。
   const evolutionState = useSyncExternalStore(evolution.subscribe, evolution.getSnapshot, evolution.getSnapshot)
 
+  /**
+   * 封存：工作台这一侧只做两件事 —— 先把两张卡的草稿存下去，再把"请求封存"交给宿主。
+   *
+   * 为什么不是"保存时顺手封存"：封存要调一次模型补全她那一侧、再一次性写完整，
+   * 它是一个**独立动作**（见 `src/host/persona/seal.ts`）；做成保存的副作用，
+   * 就又会按入口长出不同的半成品。
+   */
+  const sealAll = (): void => {
+    void (async () => {
+      // 封存读的是宿主里的两张卡：草稿还没存就先存，存不进去就不封（别封出一个旧版本）。
+      if (identity.dirty()) {
+        const saved = await identity.save()
+        if (!saved) return
+      }
+      await soul.seal()
+      // 宿主封存时也把身份卡原样写了一遍，刷新这一侧的基线。
+      await identity.load({ quiet: true })
+    })()
+  }
+
   const body =
     current === 'overview' ? (
       <OverviewPage
         t={t}
-        persona={persona}
+        soul={soul}
         emotion={emotion}
         memory={memory}
         evolution={evolution}
@@ -96,15 +118,18 @@ export function Workbench({ t, persona, emotion, memory, evolution, settings }: 
     ) : current === 'soul' ? (
       <SoulPage
         t={t}
-        controller={persona}
+        controller={soul}
         policy={policy}
         birthday={settingsState.config?.birthday ?? ''}
-        // 出生日期存在顶层配置里（不是人格文档）：它是"年龄的校准值"，与人设内容无关。
+        // 出生日期存在顶层配置里（不是任何一张卡）：它是"年龄的校准值"，与人设内容无关。
         // 沉浸模式下也要能改 —— 那是纯校准，不是改她的东西。
         onBirthday={(next) => void settings.patch({ birthday: next })}
+        // 独立判断读自同一次 describe 的顶层配置；读不到就不编，卡片上显示"已关闭"。
+        independentJudgment={settingsState.config?.independentJudgment}
+        onSeal={sealAll}
       />
     ) : current === 'identity' ? (
-      <IdentityCardPage t={t} controller={persona} policy={policy} />
+      <IdentityCardPage t={t} controller={identity} policy={policy} />
     ) : current === 'emotion' ? (
       <EmotionPage t={t} controller={emotion} policy={policy} />
     ) : current === 'memory' ? (
@@ -115,7 +140,6 @@ export function Workbench({ t, persona, emotion, memory, evolution, settings }: 
       <SettingsPage
         t={t}
         controller={settings}
-        persona={persona}
         policy={policy}
         timeBase={evolutionState.doc.timeBase}
       />

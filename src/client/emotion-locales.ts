@@ -35,8 +35,8 @@ export const emotionZh = {
   'emotion.energyHint': '它会累：白天消耗、每过一天恢复。累了话会变短 —— 跟心情好坏无关，是没力气。',
   'emotion.params.title': '它怎么算的（这些数不在这页改）',
   'emotion.params.hint':
-    '这几条是标定过的：改动它们等于改她的性子，所以只能改代码，不给你一个随时能拨的旋钮。写在这里是为了让你看得见。',
-  'emotion.params.floor': '触发线：{floor} 分以上才写进她读到的那一段',
+    '这几条是标定过的：改动它们等于改TA的性子，所以只能改代码，不给你一个随时能拨的旋钮。写在这里是为了让你看得见。',
+  'emotion.params.floor': '触发线：{floor} 分以上才写进TA读到的那一段',
   'emotion.params.tiers': '档位：{faint} / {clear} / {burst} 分（有点 / 明显 / 爆发）',
   'emotion.params.sensitivity': '磨出来的敏感：同一处反复被刺，最多放大到 {boost} 倍，{hours} 小时减半',
   'emotion.params.soothe': '自调节：{minutes} 分钟没再被刺，负面情绪退得快一倍',

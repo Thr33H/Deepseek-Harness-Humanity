@@ -14,9 +14,13 @@ export const EXPECTED_DEFAULTS = {
   // 发现自己的人格编辑入口突然变成只读（沉浸）或多出一堆数值输入框（实验）。
   workbenchMode: 'standard',
   independentJudgment: true,
-  // 2026-11-23：时间基准从 `modules.evolution.schedule` 搬到顶层 ——
-  // 它是整套共用的事实（情绪算清晨、记忆算"昨天"），不是某个模块的开关。
-  timeZone: { auto: true, fixed: '' },
+  // 2026-12-03：去 AI 味（用户定：一个开关，打开就启用）。默认开；
+  // 它只加一段"别写成 AI 的样子"的纪律，不碰人格内容。
+  deAi: true,
+  // 2026-12-04：时区只剩一个值（IANA 名，空 = 还没选）。
+  // "自动跟随浏览器"那条路删掉了：它只在网页端发消息时才学得到，而且会悄悄改掉刚选好的值；
+  // 现在由她自己问、自己改（`humanity_set_time_zone`），或者对方在设置页选。
+  timeZone: '',
   // 2026-11-29：出生日期（空 = 按人格封存那一刻算）。手工校准用，迁移后不会把年龄打回零。
   birthday: '',
   modules: {

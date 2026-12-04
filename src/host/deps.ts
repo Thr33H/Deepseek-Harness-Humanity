@@ -10,7 +10,9 @@
  * @module humanity/deps
  */
 import type { Clock } from './clock.js'
+import type { Channel } from './channel.js'
 import type { DocumentStore } from './documents.js'
+import type { LlmAccess } from './llm.js'
 import type { EmotionDeps, EmotionModule } from './emotion/index.js'
 import { EMOTION_LABELS, type EmotionKind } from './emotion/constants.js'
 import { dominantOf } from './emotion/state.js'
@@ -44,9 +46,9 @@ export interface HostState {
     nowIso: string,
     timeZone?: string,
   ) => Promise<void>
-  /** 她自己整理的结果（给工作台看的那份投影）。 */
+  /** TA自己整理的结果（给工作台看的那份投影）。 */
   growStatus?: () => GrowView | undefined
-  /** 从她的候选队列里删掉一条（工作台的命令）。 */
+  /** 从TA的候选队列里删掉一条（工作台的命令）。 */
   dropCandidate?: (text: string) => Promise<{ ok: boolean; reason?: string }>
 }
 
@@ -55,9 +57,9 @@ export interface HostState {
  *
  * ### 为什么情绪/记忆/自进化要等这一刻（用户 2026-11-22 定）
  *
- * 第一次见面时她还没有人格（底色没写、没封存），那时候的"情绪"是凭空生成的——
- * 她还不知道自己是谁，凭什么对一句话有感受？同样的道理，记忆记下的"经历"、自进化整理出的
- * "她像谁"，在人格定下来之前都建立在流沙上。所以：**人格封存之前，其他模块一律休眠。**
+ * 第一次见面时TA还没有人格（底色没写、没封存），那时候的"情绪"是凭空生成的——
+ * TA还不知道自己是谁，凭什么对一句话有感受？同样的道理，记忆记下的"经历"、自进化整理出的
+ * "TA像谁"，在人格定下来之前都建立在流沙上。所以：**人格封存之前，其他模块一律休眠。**
  *
  * ### 三条实现纪律
  *
@@ -69,22 +71,27 @@ export interface HostState {
  * @returns 已封存为 `true`。
  */
 export function humanityStarted(state: HostState): boolean {
-  const sealedAt = state.persona?.section.read()?.identityCard?.sealedAt ?? ''
+  const sealedAt = state.persona?.soul.read()?.foundation?.sealedAt ?? ''
   return typeof sealedAt === 'string' && sealedAt.trim() !== ''
 }
 
-/** 人格模块的外部事实：存储句柄（历史）与配置开关。 */
-export function personaDeps(settings: SettingsBridge, state: HostState): PersonaDeps {
+/** 人格模块的外部事实：存储句柄（历史）、配置开关与后台模型口（封存要用）。 */
+export function personaDeps(settings: SettingsBridge, state: HostState, llm: LlmAccess): PersonaDeps {
   return {
     store: () => state.store,
+    llm,
     enabled: () => {
       const current = settings.read()
       return current.enabled && current.modules.persona.enabled
     },
     // 独立判断底层指令：默认开（schema 默认 true）；正文写死在代码里、工作台只露出开关。
     independentJudgment: () => settings.read().independentJudgment !== false,
+    // 去 AI 味（2026-12-03）：默认开；关掉后提示词里不再有那段文风纪律。现读不缓存。
+    deAi: () => settings.read().deAi !== false,
     // 历史保留天数（0.1.13）：默认 30，`<=0` = 关闭清理。现读不缓存 —— 改配置后立刻生效。
     historyRetentionDays: () => settings.read().modules.persona.historyRetentionDays,
+    // TA的出生日期写在顶层配置（只影响"TA多大"的显示）。出生流程写一次，之后由对方在工作台改。
+    setBirthday: (value) => settings.write({ birthday: value }),
   }
 }
 
@@ -114,14 +121,14 @@ export function emotionDeps(
 export function memoryDeps(settings: SettingsBridge, state: HostState, clock?: Clock): MemoryDeps {
   return {
     store: () => state.store,
-    // 人格没封存 = 还没正式启动：不记录、不检索、工具也不给她（见 `humanityStarted`）。
+    // 人格没封存 = 还没正式启动：不记录、不检索、工具也不给TA（见 `humanityStarted`）。
     enabled: () => settings.read().modules.memory.enabled && humanityStarted(state),
     // 工作台要凭它说"还没开始"（而不是"没有记忆"）。
     dormant: () => !humanityStarted(state),
     maxInject: () => settings.read().modules.memory.maxInject,
-    // 她自己的时间那个会话不注入记忆：她的时间不该被他的事推着走（见 memory/inject）。
+    // TA自己的时间那个会话不注入记忆：TA的时间不该被对方的事推着走（见 memory/inject）。
     skipSession: () => state.evolution?.roomSessionId() ?? '',
-    // 生效时区：她回忆时说"昨天/今天"按这个时区的日历算（半夜聊天时毫秒差会把昨晚算成今天）。
+    // 生效时区：TA回忆时说"昨天/今天"按这个时区的日历算（半夜聊天时毫秒差会把昨晚算成今天）。
     timeZone: () => clock?.report().effective,
     // 情绪指纹：写记忆的那一刻它在什么心情。情绪模块缺席/关掉时返回 undefined（记成平静）。
     feeling: () => {
@@ -152,17 +159,17 @@ export function memoryDeps(settings: SettingsBridge, state: HostState, clock?: C
       const kind = dominantOf(snapshot)?.kind ?? ''
       return { tone: MOOD_TONE[kind] ?? 0 }
     },
-    // 对方叫什么：被窥探之后她记的那一笔要用名字（记忆里出现"他/对方"会在多人时串）。
+    // 对方叫什么：被窥探之后TA记的那一笔要用名字（记忆里出现"对方"这类指代会在多人时串）。
     userName: () => {
-      const doc = state.persona?.section.read()
-      const target = doc?.mutableLayer?.sections?.find((section) => section.title === '对TA的称呼')
+      const doc = state.persona?.identity.read()
+      const target = doc?.sections?.find((section) => section.title === '称呼')
       return pickUserName(target?.items?.[0] ?? '')
     },
-    // 她的性格：被窥探之后的反应强度由这两根轴定（见 `memory/reaction.ts`）。
+    // TA的性格：被窥探之后的反应强度由这两根轴定（见 `memory/reaction.ts`）。
     // 人格模块没开、或性格还没初始化时返回 undefined —— 记忆侧退回基准反应，
-    // **不是**替她假设一个性子（那等于悄悄改了她的底色）。
+    // **不是**替TA假设一个性子（那等于悄悄改了TA的底色）。
     character: () => {
-      const axes = state.persona?.section.read()?.character?.axes ?? []
+      const axes = state.persona?.soul.read()?.character?.axes ?? []
       const valueOf = (key: string): number | undefined => axes.find((axis) => axis.key === key)?.value
       const stability = valueOf('stability')
       const agreeableness = valueOf('agreeableness')
@@ -175,17 +182,19 @@ export function memoryDeps(settings: SettingsBridge, state: HostState, clock?: C
 }
 
 /**
- * 自进化模块的外部事实：她的状态文档、开关、醒来的节奏参数、生效时区。
+ * 自进化模块的外部事实：TA的状态文档、开关、醒来的节奏参数、生效时区。
  *
  * 全部现读：节奏参数改了要立刻影响"下一次排在哪"，缓存一份旧值会让改动看起来没生效。
  * @param settings - 设置桥。
  * @param state - 宿主状态（要现读存储句柄：存储比配置晚就绪）。
  * @param clock - 时间基准（"今天"按它的时区算）。
+ * @param channel - 渠道（把她说的话交给已接入的聊天渠道）。
  */
 export function evolutionDeps(
   settings: SettingsBridge,
   state: HostState,
   clock?: Clock,
+  channel?: Channel,
   homeDir?: () => string | undefined,
   presetsReady?: () => Promise<void>,
 ): EvolutionDeps {
@@ -193,7 +202,7 @@ export function evolutionDeps(
     documents: (): DocumentStore | undefined => state.store?.documents,
     enabled: () => {
       const current = settings.read()
-      // 人格没封存 = 还没正式启动：她不该有"自己的一天"（见 `humanityStarted`）。
+      // 人格没封存 = 还没正式启动：TA不该有"自己的一天"（见 `humanityStarted`）。
       return current.enabled && current.modules.evolution.enabled && humanityStarted(state)
     },
     wake: () => {
@@ -205,32 +214,33 @@ export function evolutionDeps(
       }
     },
     timeZone: () => clock?.report().effective,
-    // 工作台要看的时区真相（生效值 / 来源 / 学到时刻）：只加这一条只读输出，不改任何换算。
+    // 工作台要看的时区真相（生效值 / 来源）：只加这一条只读输出，不改任何换算。
     timeBase: () => {
       const report = clock?.report()
-      return report === undefined
-        ? undefined
-        : { effective: report.effective, source: report.source, learnedAt: report.learnedAt }
+      return report === undefined ? undefined : { effective: report.effective, source: report.source }
     },
     homeDir: () => homeDir?.(),
     room: () => settings.read().modules.evolution.room,
+    ...(channel === undefined ? {} : {
+      notifyChannel: (sessionId, text) => channel.deliver(sessionId, text),
+    }),
     ...(presetsReady === undefined ? {} : { presetsReady }),
     // 面板改配置（房间、醒来次数）走插件自己的那条桥：它两边（官方 settings / 自有数据面）都实现了。
     writeSettings: (patch) => settings.write(patch),
     started: () => humanityStarted(state),
-    // 对方叫什么：醒来那段话要直接叫名字（"他自己不在你身边"读起来像在说旁人）。
+    // 对方叫什么：醒来那段话要直接叫名字（"对方自己不在你身边"读起来像在说旁人）。
     userName: () => {
-      const doc = state.persona?.section.read()
-      const target = doc?.mutableLayer?.sections?.find((section) => section.title === '对TA的称呼')
+      const doc = state.persona?.identity.read()
+      const target = doc?.sections?.find((section) => section.title === '称呼')
       return pickUserName(target?.items?.[0] ?? '')
     },
-    // 她自己的见闻交给情绪模块评估（只产出"对事/对自己"的情绪）。
+    // TA自己的见闻交给情绪模块评估（只产出"对事/对自己"的情绪）。
     appraiseOwn: async (text) => state.emotion?.appraiseOwn(text),
     // 睡前收账记下的事，走记忆模块自己的写入路径（去重、视角归一化）。
     remember: async (what, about) => {
       await state.memory?.remember({ what, about: about as MemoryAbout })
     },
-    // 这一天过完，她自己整理一遍信息层：明确要求当天落地，观察进候选队列。
+    // 这一天过完，TA自己整理一遍信息层：明确要求当天落地，观察进候选队列。
     grow: async (material, date, nowIso, timeZone) => {
       await state.grow?.(material, date, nowIso, timeZone)
     },

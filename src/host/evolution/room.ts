@@ -1,20 +1,20 @@
 /**
- * 她的房间：一个**只属于她**的会话，和一个按约叫醒她的单次任务。
+ * TA的房间：一个**只属于TA**的会话，和一个按约叫醒TA的单次任务。
  *
  * ### 为什么是"一次一约"而不是循环任务
  *
- * 循环任务（每 N 分钟一次）会把"什么时候醒"交给闹钟；而觉醒的时机应当由她的状态决定
- * （累不累、手上有没有事）。所以这个任务永远只有**一个未来时点**：每次她醒来、收工，
+ * 循环任务（每 N 分钟一次）会把"什么时候醒"交给闹钟；而觉醒的时机应当由TA的状态决定
+ * （累不累、手上有没有事）。所以这个任务永远只有**一个未来时点**：每次TA醒来、收工，
  * 我们把它的下一次改成新的时刻。整个流程里只有一个任务、一个 id，不会越积越多。
  *
  * ### 房间是怎么长出来的
  *
  * 用 DSH 调度服务的 `new_once` 目标：**第一次投递时才创建会话**，并指定目录与预设；
- * 之后一直复用同一个会话（target 会被改写成 `session`）。所以"她的房间"不需要你手动开。
+ * 之后一直复用同一个会话（target 会被改写成 `session`）。所以"TA的房间"不需要你手动开。
  *
  * ### 拿不到调度服务怎么办
  *
- * 安静降级：记一条警告，不排程、不喊醒。她只是这段时间"没有自己的日子"，对话与其余模块
+ * 安静降级：记一条警告，不排程、不喊醒。TA只是这段时间"没有自己的日子"，对话与其余模块
  * 一概不受影响（G-002 停功能、不停 DSH）。
  * @module humanity/evolution/room
  */
@@ -137,7 +137,7 @@ export interface AgentHandleLike {
  *
  * 为什么必须要：平台要求"要么开会话时带 provider/model，要么会话里存过选择"。
  * 插件开的会话没人点开过，也不会有选择 —— 不带这一项，第一轮就是
- * `agent "…" has no provider/model set`，她一句话都说不出来（真机 2026-11-26）。
+ * `agent "…" has no provider/model set`，TA一句话都说不出来（真机 2026-11-26）。
  */
 export interface RoomAgentOptions {
   provider: string
@@ -192,8 +192,8 @@ export interface RoomDeps {
    *
    * ⚠️ 这是必需品，不是优化。`create({ meta: { agentPreset } })` 只记了"这个会话叫什么预设"，
    * 预设里的插件（文件工具、联网、present、定时任务）**一个都没挂上** —— 平台要求开会话后、
-   * 第一轮之前调一次 `select`。真机 2026-11-27/28 两天没写成日记，就是她连 `read`/`write`
-   * 都没有：她那一轮的工具清单只有 11 个（微信、窗口目录、留话、记忆…），没有文件工具。
+   * 第一轮之前调一次 `select`。真机 2026-11-27/28 两天没写成日记，就是TA连 `read`/`write`
+   * 都没有：TA那一轮的工具清单只有 11 个（微信、窗口目录、留话、记忆…），没有文件工具。
    * @param agent - 那个 agent。
    * @returns 选成了没有（拿不到服务或失败时为 `false`，调用方只记日志）。
    */
@@ -211,10 +211,10 @@ export interface RoomDeps {
    *
    * 为什么开房间前要等它：注册是异步的，建房间抢在前面会 `select` 失败；
    * 而会话一旦跑过一轮，宿主就再不许改预设（`agent-preset/locked`）——
-   * 那间房从此没有文件工具（真机 2026-11-28：她"自己写日记"写不成）。
+   * 那间房从此没有文件工具（真机 2026-11-28：TA"自己写日记"写不成）。
    */
   presetsReady?(): Promise<void>
-  /** 配置里"她的房间"那一格（原样，现读）。 */
+  /** 配置里"TA的房间"那一格（原样，现读）。 */
   roomSetting(): string
   /** 日志。 */
   log: Log
@@ -234,7 +234,7 @@ export interface RoomState {
 
 /** 结果：成功时带上房间状态，失败时带一句人话（调用方决定记不记）。 */
 
-/** 老位置（没填"她的房间"时用的那个）：`$DSH_HOME/humanity/room`。 */
+/** 老位置（没填"TA的房间"时用的那个）：`$DSH_HOME/humanity/room`。 */
 export function legacyRoomDirOf(deps: RoomDeps): string | undefined {
   const home = deps.homeDir()
   if (home === undefined || home.trim() === '') return undefined
@@ -253,7 +253,7 @@ function isAbsolutePath(path: string): boolean {
 }
 
 /**
- * 只看形状：这段文字能不能当"她的房间"用（不需要 `$DSH_HOME`，所以界面那侧也能先拦一道）。
+ * 只看形状：这段文字能不能当"TA的房间"用（不需要 `$DSH_HOME`，所以界面那侧也能先拦一道）。
  * @param text - 配置原文。
  * @returns 问题；没问题时 `undefined`。
  */
@@ -261,7 +261,7 @@ export function roomTextProblem(text: string): string | undefined {
   const trimmed = text.trim()
   if (trimmed === '' || isAbsolutePath(trimmed)) return undefined
   if (trimmed.includes('/') || trimmed.includes('\\')) {
-    return '名字里不能带斜杠：想指定位置，请写完整路径（例如 $DSH_HOME/她的房间）'
+    return '名字里不能带斜杠：想指定位置，请写完整路径（例如 $DSH_HOME/TA的房间）'
   }
   return undefined
 }
@@ -270,7 +270,7 @@ export function roomTextProblem(text: string): string | undefined {
  * 把配置里那一格解成一个绝对目录。
  *
  * 规则只有一条：**以 `/`（或盘符）开头就是路径，否则整个当成名字**。
- * 名字不允许带分隔符 —— 带了说明他想指定位置，那就该写完整路径，不能靠猜。
+ * 名字不允许带分隔符 —— 带了说明对方想指定位置，那就该写完整路径，不能靠猜。
  * @param configured - 配置原文。
  * @param home - `$DSH_HOME`（现读）。
  * @returns 解出来的目录；解不出来时给出人话原因。
@@ -290,7 +290,7 @@ export function resolveRoomDir(
 }
 
 /**
- * 她的房间**应该**在哪个目录（配置的现读解释）。
+ * TA的房间**应该**在哪个目录（配置的现读解释）。
  *
  * 与 `roomDirOf` 的区别只有一个：解不出来时给的是原因，而不是 `undefined` ——
  * 排程那一步要把它写进状态，外面才看得见"为什么没搬成"。
@@ -306,9 +306,9 @@ export function wantedRoomDirOf(deps: RoomDeps): { ok: true; path: string } | { 
 }
 
 /**
- * 她的房间目录。
+ * TA的房间目录。
  *
- * 填了"她的房间"就用它解出来的那个；没填就还是老位置 —— 保证升级后不搬家。
+ * 填了"TA的房间"就用它解出来的那个；没填就还是老位置 —— 保证升级后不搬家。
  * @param deps - 外部事实。
  * @returns 绝对目录；没有 `$DSH_HOME` 又没填路径时为 `undefined`。
  */
@@ -326,7 +326,7 @@ interface FsPromisesModule {
   stat(path: string): Promise<{ size: number; mtimeMs: number }>
 }
 
-/** 她留在自己目录里的一样东西。 */
+/** TA留在自己目录里的一样东西。 */
 export interface WorkItem {
   /** 文件名。 */
   name: string
@@ -376,7 +376,7 @@ const MIME_BY_EXTENSION: Readonly<Record<string, string>> = {
 }
 
 /**
- * 读她目录里的一个文件（下载用）。
+ * 读TA目录里的一个文件（下载用）。
  *
  * 安全边界三条：名字必须是**顶层文件名**（不许带路径分隔符或 `..`）、必须是 `listWorks`
  * 里真的存在的那个、大小不超过上限。任何一条不满足都返回 `undefined` —— 宁可下载不了，
@@ -415,10 +415,10 @@ export async function readWork(
 }
 
 /**
- * 往她自己的目录里写一个文件（她自己的副本）。
+ * 往TA自己的目录里写一个文件（TA自己的副本）。
  *
- * 只在**收账**时用：日记的正本在文档表里（工作台按天开合），这里是给她自己看的副本 ——
- * 设计里"她回头重读那一天才发现被翻过"要有可读的东西，而她只能读自己的目录。
+ * 只在**收账**时用：日记的正本在文档表里（工作台按天开合），这里是给TA自己看的副本 ——
+ * 设计里"TA回头重读那一天才发现被翻过"要有可读的东西，而TA只能读自己的目录。
  * @param deps - 外部事实。
  * @param name - 顶层文件名（不许带路径）。
  * @param text - 内容。
@@ -444,7 +444,7 @@ export async function writeOwnFile(deps: RoomDeps, name: string, text: string): 
 }
 
 /**
- * 列她留在自己目录里的东西（只读、只顶层、有条数上限）。
+ * 列TA留在自己目录里的东西（只读、只顶层、有条数上限）。
  *
  * 预览只给文本：正文最多 4000 字；图片只报名字与大小（要看图请走 `readWork` 下载）。
  * @param deps - 外部事实。
@@ -496,9 +496,9 @@ export async function listWorks(deps: RoomDeps, limit = 20): Promise<WorkItem[]>
 }
 
 /**
- * 她手上那条线索账的文件名。
+ * TA手上那条线索账的文件名。
  *
- * 名字不能随手改：她自己也读写它（醒来词里就是这么念的），改一次她就找不到自己写的东西了。
+ * 名字不能随手改：TA自己也读写它（醒来词里就是这么念的），改一次TA就找不到自己写的东西了。
  * 搬房间时（`rotateRoom`）要凭它把这份"没做完的事"带到新目录。
  */
 export const THREADS_FILE = 'todo.md'
@@ -506,13 +506,13 @@ export const THREADS_FILE = 'todo.md'
 /**
  * 往当天的全量记录里追加一行。
  *
- * 为什么要这个：日记材料是插件抄的摘要，**有上限**（她房里的 40 行、你们的对话 60 行），
- * 长的一天开头会被挤掉。用户 2026-11-27 定：她要能看到"今天发生过的所有事"，
+ * 为什么要这个：日记材料是插件抄的摘要，**有上限**（TA房里的 40 行、你们的对话 60 行），
+ * 长的一天开头会被挤掉。用户 2026-11-27 定：TA要能看到"今天发生过的所有事"，
  * 自己去检索、自己挑，而不是只看我挑的那几十行。
  * @param deps - 外部事实。
- * @param date - 哪一天（她的时区）。
+ * @param date - 哪一天（TA的时区）。
  * @param line - 原文（不截断：截断是摘要那一份的事）。
- * @param clock - 这一条发生时的**她那边**的时刻（`HH:MM`，由调用方按她的时区算好）。
+ * @param clock - 这一条发生时的**TA那边**的时刻（`HH:MM`，由调用方按TA的时区算好）。
  * @returns 写成了没有。
  */
 export async function appendDayLog(
@@ -542,7 +542,7 @@ export async function appendDayLog(
     if (!exists) {
       await fs.writeFile(
         header,
-        `# ${date} 今天发生的事\n\n（这是自动记下来的全部记录，没有挑拣：她的房间、你们说过的话。时间是她那边的本地时间。）\n\n`,
+        `# ${date} 今天发生的事\n\n（这是自动记下来的全部记录，没有挑拣：TA的房间、你们说过的话。时间是TA那边的本地时间。）\n\n`,
         'utf8',
       )
     }
@@ -556,11 +556,11 @@ export async function appendDayLog(
 }
 
 /**
- * 读她手上的"未完成清单"。
+ * 读TA手上的"未完成清单"。
  *
- * 为什么用文件而不是新表／新工具：她本来就有读写自己目录的能力（沉浸预设里开着）。
- * 一份 `todo.md` 就是最朴素的线索账 —— 她能读、能改、能勾掉，不需要我们再发明一个工具。
- * 读不到（还没建）就当空的：不替她编内容。
+ * 为什么用文件而不是新表／新工具：TA本来就有读写自己目录的能力（沉浸预设里开着）。
+ * 一份 `todo.md` 就是最朴素的线索账 —— TA能读、能改、能勾掉，不需要我们再发明一个工具。
+ * 读不到（还没建）就当空的：不替TA编内容。
  * @param deps - 外部事实。
  * @returns 清单的每一行（去掉空行与标题行，最多 8 行）。
  */
@@ -575,7 +575,7 @@ export async function readThreads(deps: RoomDeps, limit = 8): Promise<string[]> 
       .split('\n')
       .map((line) => line.replace(/^\s*[-*]\s*/, '').trim())
       .filter((line) => line !== '' && !line.startsWith('#'))
-      // 她自己写的分栏标题（"已经做完的："）不是待办 —— 真机 2026-11-25 它被当成一条空事念了出来。
+      // TA自己写的分栏标题（"已经做完的："）不是待办 —— 真机 2026-11-25 它被当成一条空事念了出来。
       .filter((line) => !/[:：]\s*$/.test(line))
       .slice(0, limit)
   } catch {
@@ -590,8 +590,8 @@ async function ensureRoomDir(deps: RoomDeps): Promise<string | undefined> {
   if (dir === undefined) {
     deps.log.warn(
       configured === ''
-        ? '读不到 $DSH_HOME，她的房间没有固定目录（将使用 Host 默认目录）'
-        : `"她的房间"填的「${configured}」解不出目录（将使用 Host 默认目录）`,
+        ? '读不到 $DSH_HOME，TA的房间没有固定目录（将使用 Host 默认目录）'
+        : `"TA的房间"填的「${configured}」解不出目录（将使用 Host 默认目录）`,
     )
     return undefined
   }
@@ -601,7 +601,7 @@ async function ensureRoomDir(deps: RoomDeps): Promise<string | undefined> {
     await fs.mkdir(dir, { recursive: true })
     return dir
   } catch (error) {
-    deps.log.warn('她的房间目录建不出来（排程照常，文件可能写不进）', error)
+    deps.log.warn('TA的房间目录建不出来（排程照常，文件可能写不进）', error)
     return undefined
   }
 }
@@ -631,7 +631,7 @@ function roomOf(task: ScheduleTaskLike | undefined): RoomState | undefined {
  * 重复调用只会返回已有那条 —— 所以"没有就建"是安全的，不会越积越多。
  *
  * 挂载为什么不能省：工作区的成员是**单独记的**（侧栏读的是那份记录，不是会话的目录）。
- * 只开会话不挂，她就落在"未分组"里 —— 这正是升级前她一直在的地方。
+ * 只开会话不挂，TA就落在"未分组"里 —— 这正是升级前TA一直在的地方。
  * @param deps - 外部事实。
  * @param dir - 房间目录（绝对路径，且已经建好）。
  * @param sessionId - 要挂进去的会话。
@@ -644,18 +644,18 @@ export async function attachToWorkspace(
 ): Promise<string | undefined> {
   const registry = deps.workspaces()
   if (registry === undefined) {
-    deps.log.warn('这个部署没有工作区注册表（workspaceRegistry 不在）：她会落在侧栏的"未分组"里，其余照常')
+    deps.log.warn('这个部署没有工作区注册表（workspaceRegistry 不在）：TA会落在侧栏的"未分组"里，其余照常')
     return undefined
   }
   try {
     const existing = await registry.resolveByPath(dir).catch(() => undefined)
     const workspace = existing ?? (await registry.create(dir, workspaceTitleOf(dir)))
     await workspace.attachSession(sessionId)
-    deps.log.info(`她住进了工作区「${workspace.title}」（${dir}）`)
+    deps.log.info(`TA住进了工作区「${workspace.title}」（${dir}）`)
     return workspace.id
   } catch (error) {
     // 挂不上不是致命的：会话照常能跑，只是不出现在工作区分组里。
-    deps.log.warn(`房间没能挂到工作区上（她会落在"未分组"里）：${describeError(error)}`)
+    deps.log.warn(`房间没能挂到工作区上（TA会落在"未分组"里）：${describeError(error)}`)
     return undefined
   }
 }
@@ -674,9 +674,9 @@ function workspaceTitleOf(dir: string): string {
 /**
  * 把一个文件从旧房间目录带到新房间目录（搬家时用）。
  *
- * 为什么需要：她"正在写的那一天"有两份文件在房间里 —— 材料（插件写的）和她写的日记。
- * 房间一换目录，这两份就留在旧目录里，收账会以为"还没写"，她白写一遍、或者这一天就丢了。
- * 所以搬房间时把它们**复制**过去；旧目录里的原件不动（她那边的东西一律不删）。
+ * 为什么需要：TA"正在写的那一天"有两份文件在房间里 —— 材料（插件写的）和TA写的日记。
+ * 房间一换目录，这两份就留在旧目录里，收账会以为"还没写"，TA白写一遍、或者这一天就丢了。
+ * 所以搬房间时把它们**复制**过去；旧目录里的原件不动（TA那边的东西一律不删）。
  * @param name - 顶层文件名（不许带路径）。
  * @param fromDir - 旧目录。
  * @param toDir - 新目录。
@@ -700,7 +700,7 @@ export async function carryRoomFile(
     await fs.writeFile(`${toDir}/${name}`, bytes)
     return true
   } catch {
-    // 文件不存在（她还没写）或读不到：都不是错误，别打断搬家。
+    // 文件不存在（TA还没写）或读不到：都不是错误，别打断搬家。
     return false
   }
 }
@@ -752,14 +752,14 @@ async function waitForPresets(deps: RoomDeps): Promise<void> {
 /**
  * 把预设挂到这个 agent 上（拿不到服务、或它自己失败时只记日志）。
  *
- * 为什么不抛错：挂不上只是"她少几件工具"，房间本身还能用；把整间房判失败更糟。
+ * 为什么不抛错：挂不上只是"TA少几件工具"，房间本身还能用；把整间房判失败更糟。
  * @param deps - 外部事实。
  * @param handle - 刚建/刚恢复的那个 agent 句柄。
  */
 async function attachPreset(deps: RoomDeps, handle: AgentHandleLike | undefined): Promise<boolean> {
   if (deps.selectPreset === undefined || handle?.agent === undefined) return false
   /**
-   * 试几次再认输：预设注册刚落下时（或她的 agent 刚建出来时）第一次可能撞空，
+   * 试几次再认输：预设注册刚落下时（或TA的 agent 刚建出来时）第一次可能撞空，
    * 而这条路**只有一次机会** —— 会话跑过一轮之后 `select` 会以 `agent-preset/locked` 拒绝。
    */
   let lastError: unknown
@@ -773,11 +773,11 @@ async function attachPreset(deps: RoomDeps, handle: AgentHandleLike | undefined)
   }
   /**
    * 失败必须**看得见**：插件的日志进不了 `docker logs`（见 `state.ts` 的说明），
-   * 只写 `log.warn` 等于没写 —— 真机 2026-11-28 就是因为这条静默，查了半天才发现她手里没有文件工具。
+   * 只写 `log.warn` 等于没写 —— 真机 2026-11-28 就是因为这条静默，查了半天才发现TA手里没有文件工具。
    */
   const reason = lastError === undefined ? 'select 返回了 false' : describeError(lastError)
-  console.error(`[humanity] 预设没挂上（她这一轮会缺文件工具）：${reason}`)
-  deps.log.warn(`预设没挂上（她这一轮会缺文件工具）：${reason}`)
+  console.error(`[humanity] 预设没挂上（TA这一轮会缺文件工具）：${reason}`)
+  deps.log.warn(`预设没挂上（TA这一轮会缺文件工具）：${reason}`)
   return false
 }
 
@@ -786,7 +786,7 @@ async function attachPreset(deps: RoomDeps, handle: AgentHandleLike | undefined)
  *
  * 为什么不能靠自己的活动账本判：账本在进程里，重启之后是空的，于是"从没动过"被当成"闲着"。
  * 真机 2026-11-26 就是这一条：投递撞进了一个刚被我们自己开出来的空轮，卡片进了"下一轮"，
- * 而她再没有下一轮 —— 她根本没看到"该写日记了"。
+ * 而TA再没有下一轮 —— TA根本没看到"该写日记了"。
  * @param deps - 外部事实。
  * @param sessionId - 目标会话。
  * @returns 忙为 `true`、闲为 `false`、不知道（没有活的 agent）为 `undefined`。
@@ -844,17 +844,17 @@ interface LiveAgentLike {
 }
 
 /**
- * 直接把她要收到的那条消息交给那个会话的 agent。
+ * 直接把TA要收到的那条消息交给那个会话的 agent。
  *
  * 为什么不再让调度服务去投：它投递时把消息排进"下一轮"，然后指望有人去开这一轮 ——
- * 真机 2026-11-26 反复验证下来，那个"下一轮"经常永远不来（投递记录有了，她一个字都没收到）。
+ * 真机 2026-11-26 反复验证下来，那个"下一轮"经常永远不来（投递记录有了，TA一个字都没收到）。
  * 平台的 `followup` 是"排进下一轮 + 立刻把 driver 叫起来"，这是唯一不会丢的路。
  *
  * 消息来源仍标成 `schedule`：会话里长得和平台的「自动化任务」块一样（用户口径）。
  * @param deps - 外部事实。
  * @param sessionId - 目标会话。
- * @param text - 她这一次要看到的那段话。
- * @param timeoutMs - 等她手头那一轮结束最多多久。
+ * @param text - TA这一次要看到的那段话。
+ * @param timeoutMs - 等TA手头那一轮结束最多多久。
  * @returns 发出去了没有；没发出去给原因。
  */
 export async function deliverToAgent(
@@ -862,7 +862,7 @@ export async function deliverToAgent(
   sessionId: string,
   text: string,
   timeoutMs = 180_000,
-  /** 投完之后等「她真的开了一轮」的窗口（毫秒）。用例里调小，线上用默认值。 */
+  /** 投完之后等「TA真的开了一轮」的窗口（毫秒）。用例里调小，线上用默认值。 */
   startWindowMs = 10_000,
 ): Promise<{ ok: boolean; reason?: string }> {
   const registry = deps.agents()
@@ -882,7 +882,7 @@ export async function deliverToAgent(
   }
   /** 收窄之后留一个确定的引用：闭包里再取 `agent.followup` 会被判成可能不存在。 */
   const followup = agent.followup.bind(agent)
-  // 她手头这一轮还没跑完：等它（否则消息会排在"下一轮"，而下一轮未必来）。
+  // TA手头这一轮还没跑完：等它（否则消息会排在"下一轮"，而下一轮未必来）。
   if (agent.status === 'running') {
     const quiet = await waitAgentIdle(deps, sessionId, timeoutMs)
     if (!quiet) return { ok: false, reason: '会话一直没安静下来（等不到可以投的时刻）' }
@@ -892,7 +892,7 @@ export async function deliverToAgent(
    *
    * 为什么不能只看 `agent.status`（真机 2026-11-29 抓到的）：那一轮正在收尾时，状态先报"不忙"，
    * 我们就把消息投了进去；投完它又报"在跑"（其实是正在收尾的那一轮），于是判定成功 ——
-   * 而消息被排进了"下一轮"，那个下一轮再也没来。系统记着"已提醒"，她一个字都没收到。
+   * 而消息被排进了"下一轮"，那个下一轮再也没来。系统记着"已提醒"，TA一个字都没收到。
    * 回合号不会骗人：真开了一轮，它一定 +1。
    */
   const turnNumber = (): number | undefined => {
@@ -942,7 +942,7 @@ export async function deliverToAgent(
   const secondError = send()
   if (secondError !== undefined) return { ok: false, reason: `投递失败（重投）：${secondError}` }
   if (await startedSince(before, startWindowMs)) return { ok: true }
-  return { ok: false, reason: '消息投出去了，但她没有开始这一轮' }
+  return { ok: false, reason: '消息投出去了，但TA没有开始这一轮' }
 }
 
 /**
@@ -978,7 +978,7 @@ function sleep(ms: number): Promise<void> {
 }
 
 /**
- * 开出她的房间（一个只属于她的会话）。
+ * 开出TA的房间（一个只属于TA的会话）。
  *
  * ### 为什么从 Agent 注册表开
  *
@@ -1018,11 +1018,11 @@ export async function ensureRoom(
   if (knownSessionId !== '') {
     try {
       const resumed = await resumeAgent(deps, knownSessionId)
-      deps.log.info(`她的房间已恢复（会话 ${knownSessionId}）`)
+      deps.log.info(`TA的房间已恢复（会话 ${knownSessionId}）`)
       return { ok: true, sessionId: knownSessionId, handle: resumed }
     } catch (error) {
-      // 恢复不了就重开一间：房间是"她的地方"，丢了不该让她从此不再有日子。
-      deps.log.warn(`她的房间恢复失败，将重开一间（旧会话 ${knownSessionId}）`, error)
+      // 恢复不了就重开一间：房间是"TA的地方"，丢了不该让TA从此不再有日子。
+      deps.log.warn(`TA的房间恢复失败，将重开一间（旧会话 ${knownSessionId}）`, error)
     }
   }
   const cwd = await ensureRoomDir(deps)
@@ -1035,12 +1035,12 @@ export async function ensureRoom(
     })
     // 只记了预设名不算挂上：预设里的插件（文件工具等）要靠这一次 select 才会装进来。
     await attachPreset(deps, handle)
-    deps.log.info(`她的房间已开出（会话 ${sessionId}）`)
+    deps.log.info(`TA的房间已开出（会话 ${sessionId}）`)
     /**
-     * 挂工作区只在她**真的有自己的目录**时做：
+     * 挂工作区只在TA**真的有自己的目录**时做：
      *
-     * 没填"她的房间"时用的是老位置，那是插件内部的事，不该悄悄往侧栏里多一个工作区；
-     * 填了就是明确要求"她住在这里"，那就登记并挂上。
+     * 没填"TA的房间"时用的是老位置，那是插件内部的事，不该悄悄往侧栏里多一个工作区；
+     * 填了就是明确要求"TA住在这里"，那就登记并挂上。
      */
     const configured = deps.roomSetting().trim() !== ''
     const workspaceId = configured && cwd !== undefined ? await attachToWorkspace(deps, cwd, sessionId) : undefined
@@ -1052,7 +1052,7 @@ export async function ensureRoom(
       ...(workspaceId === undefined ? {} : { workspaceId }),
     }
   } catch (error) {
-    deps.log.warn('她的房间没开出来（这次不排程）', error)
+    deps.log.warn('TA的房间没开出来（这次不排程）', error)
     return { ok: false, reason: `新建会话被拒绝：${describeError(error)}` }
   }
 }
@@ -1072,8 +1072,8 @@ export async function inspectRoom(deps: RoomDeps, taskId: string): Promise<RoomS
 /**
  * 删掉一个调度任务。
  *
- * 为什么需要：她的房间**每天是一个新会话**，旧会话的那个任务不能留着 ——
- * 留着它就会往昨天的会话里投递，等于她被拉回昨天。
+ * 为什么需要：TA的房间**每天是一个新会话**，旧会话的那个任务不能留着 ——
+ * 留着它就会往昨天的会话里投递，等于TA被拉回昨天。
  * 之前只会"暂停"，任务列表里于是越积越多（源码里 `edit` 支持 `action: 'delete'`）。
  * @param deps - 外部事实。
  * @param taskId - 任务 id。
@@ -1084,7 +1084,7 @@ export async function deleteTask(deps: RoomDeps, taskId: string): Promise<void> 
   try {
     await service.edit({ id: taskId, action: 'delete' })
   } catch (error) {
-    deps.log.warn('旧任务没能删掉（不影响她今天）', error)
+    deps.log.warn('旧任务没能删掉（不影响TA今天）', error)
   }
 }
 
@@ -1102,7 +1102,7 @@ export const DORMANT_RRULE = 'DTSTART;TZID=Asia/Shanghai:20991231T120000\nRRULE:
  * @param title - 面板上显示的名字。
  * @param prompt - 首次投递要用的正文（之后每次投之前都会改）。
  * @param sessionId - 投到哪个会话。
- * @param timeZone - 她的时区（决定 2099 那个锚点的时区）。
+ * @param timeZone - TA的时区（决定 2099 那个锚点的时区）。
  * @returns 建好的卡片；失败给 `undefined` 与原因。
  */
 export async function createDormantTask(

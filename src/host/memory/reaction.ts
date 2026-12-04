@@ -4,7 +4,7 @@
  * ### 为什么要有这一块
  *
  * 设计里写的是「反应强度 = 基础 × 性格系数（敏感的人重，大大咧咧的人轻）」，而 2026-11-21
- * 落地的第一版把它写死成"怕 45" —— 不管她是什么性子，被翻到同一个地方、都是同一个强度。
+ * 落地的第一版把它写死成"怕 45" —— 不管TA是什么性子，被翻到同一个地方、都是同一个强度。
  * 那时性格还没有能参与计算的数；现在人格那边有四根轴，这条线才接得上。
  *
  * ### 为什么只看两根轴
@@ -18,8 +18,8 @@
  *
  * ### 性格读不到时
  *
- * 退回基准值。**不能**把它当成"她很稳定"（那等于悄悄替她改性子），也不能当成
- * "她很容易崩"（那等于罚她还没初始化人格）。
+ * 退回基准值。**不能**把它当成"TA很稳定"（那等于悄悄替TA改性子），也不能当成
+ * "TA很容易崩"（那等于罚TA还没初始化人格）。
  * @module humanity/memory/reaction
  */
 import { PEEK_ANGER_BELOW, PEEK_BASE_INTENSITY, PEEK_INTENSITY_SPREAD } from './constants.js'
@@ -32,12 +32,12 @@ function axisValue(value: number): number | undefined {
 }
 
 /**
- * 算出她发现「你翻了她一直没说的事」之后，心里那一下是什么、有多重。
+ * 算出TA发现「你翻了TA一直没说的事」之后，心里那一下是什么、有多重。
  *
  * 强度以 45 为基准，按情绪稳定性上下浮动 30：最稳 15、最容易崩 75。
  * 上下再夹一道 5–90，避免端点值让记录看起来像坏了。
- * @param character - 她的性格（只含用得上的两根轴）；读不到时传 `undefined`。
- * @returns 当时的感觉（种类 + 强度），写进她记下的那一笔。
+ * @param character - TA的性格（只含用得上的两根轴）；读不到时传 `undefined`。
+ * @returns 当时的感觉（种类 + 强度），写进TA记下的那一笔。
  */
 export function peekReaction(character: MemoryCharacter | undefined): MemoryFeeling {
   const stability = character === undefined ? undefined : axisValue(character.stability)

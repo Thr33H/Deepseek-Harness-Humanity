@@ -1,160 +1,187 @@
 /**
- * `humanity_persona_init`：首次唤醒时写入底色并封存（P-003）。
+ * `humanity_init`：第一次见面时把两张卡的固定字段交出去，**由封存流程统一写完整**。
  *
- * 为什么单独一个文件：工具的**参数契约**（模型看得到的说明）与它的**执行逻辑**总是一起改，
- * 放在一个文件里能一次读完；两个工具分开也让"改 init 误伤 update"在结构上不可能发生。
+ * 为什么工具只交草稿、不再自己给性格：封存 2026-12-03 起是一条**唯一通道**
+ * （见 `seal.ts`）—— 工作台、对话、以后任何入口都走同一条：交草稿 → 宿主调一次模型
+ * 补全TA那一侧并推导性格 → 一次性写完并封存。工具再自己给一份性格，就又是两个来源了。
+ *
+ * 日常的写入仍然是两个独立工具（`humanity_soul_update` / `humanity_identity_update`）。
  * @module humanity/persona/init
  */
 import type { defineTool as defineToolType } from '@deepseek-ai/dsh-tools'
 
-import { CHARACTER_AXES, CORE_IDENTITY_KEYS } from './constants.js'
-import { createCharacter, type CharacterAxisInput } from './model.js'
-import { isUntouchedIdentityCard } from './predicates.js'
-import { PersonaWriteRejected, type PersonaSection } from './section.js'
-import { mergeIdentityFields, SEALED_REASON } from './tool-helpers.js'
-import { RESULT_SCHEMA, refusal, renderValue, success, text, warningsOf, type PersonaToolValue } from './tool-result.js'
-import type { PersonaDocument } from './types.js'
+import { IDENTITY_CORE_KEYS, SOUL_CORE_KEYS } from './constants.js'
+import type { PersonaSealer } from './seal.js'
+import { RESULT_SCHEMA, refusal, renderValue, success, text, type CardToolValue } from './tool-result.js'
+import type { CardField } from './types.js'
 
 /** 初始化工具名。带前缀，避免与其它插件的工具撞名。 */
-export const PERSONA_INIT_TOOL = 'humanity_persona_init'
+export const INIT_TOOL = 'humanity_init'
 
 /**
- * 工具描述（模型可见）：说清**什么时候写、写什么、写完就封存**。
+ * 工具描述（模型可见）：说清**什么时候交、交什么、封存由谁完成**。
  *
- * ⚠️ 这里必须逐条写明"哪些信息**不属于**底色"：真机反馈（2026-09-24）——AI 在首次初始化里
- * 把「对TA的称呼」当成了身份属性写进底色自定义字段。根因就是这段描述只说了"引导对方描述
- * 他希望这个 AI 是什么样的人"，没有划清底色（**这个 AI 是什么**）与信息（**怎么和对方相处**）
- * 的界线。工具描述是模型唯一能看到的规则来源，含糊一句，它就会按语义最近的方式归类。
+ * ⚠️ 这里必须逐条写明"哪些信息不属于你"：真机反馈（2026-09-24）—— AI 在首次初始化里
+ * 把「对TA的称呼」当成了自己的属性写进底色。根因就是描述没划清"你是什么"与
+ * "怎么和对方相处"的界线。工具描述是模型唯一能看到的规则来源，含糊一句它就按语义最近的方式归类。
  *
- * 核心字段名从 {@link CORE_IDENTITY_KEYS} 派生：手抄一份就会在增减核心字段时与实现分叉
- * （round 23 新增「主语言」时，这段描述就漏了它）。
+ * ⚠️ 措辞纪律（2026-11-15 真机）：这里**不许**出现"这个 AI""AI 助手"之类的第三人称说法。
+ * 模型会照抄工具描述里的词，一律用"你/你自己"。
  */
 export const INIT_DESCRIPTION =
-  '首次唤醒时写入你的底色并封存。' +
-  // ⚠️ 措辞纪律（2026-11-15 真机）：这里**不许**出现"这个 AI""AI 助手"之类的第三人称说法。
-  // 模型会照抄工具描述里的词 —— 实测量它写下的记忆是「为这个AI定下设定：陆衔清…」，
-  // 用第三人称把自己的身份说成"给一个 AI 做配置"。一律用"你/你自己"。
-  `底色只放"你是谁"的稳定事实：${CORE_IDENTITY_KEYS.join(' / ')}，` +
-  '以及对方主动提供的自定义属性（如归属地、职业、父母、生日）。' +
-  '以下**不属于**底色，不要放进 fields —— 它们属于信息，初始化完成后用 humanity_persona_update 写入：' +
-  '怎么称呼对方（信息「对TA的称呼」）、说话风格、行为边界、关系（你们之间是什么关系）。其余一切按需作为自定义小节，不要预先铺。' +
-  '用法：先在对话里引导对方描述他希望**你**是什么样的人（姓名、性格、风格偏好），收集完后调用本工具' +
-  '一次性写入底色并封存，不要为此再等一次确认；随后调用 humanity_persona_update 把称呼、风格等写入信息。' +
-  '写完后对方会在本工具结果里看到实际写入的内容。' +
-  '封存后本工具永远拒绝再次调用；之后底色只能由对方改 —— 对方主动说要改时用 humanity_persona_identity（对话内确认），他也可以自己在 Humanity 工作台改。' +
-  '若当前会话的系统提示词里没有任何 Humanity 人格段落（例如极简模式），不要主动发起人格初始化流程。' +
-  // 性格轴（2026-11-20）：写法必须说清"这是范围，不是分数"，否则模型会给四个 0.5。
-  '\n\n' +
-  '**同时要给出你的性格范围（character）**，这一次就要给完，之后同样封存。' +
-  '规则：读一遍你刚写下的底色，问自己"像我这样一个人，遇到事情第一反应会往哪边走、最多能走到哪儿"，' +
-  `然后给这四根轴各定一个**范围**（0–1 的小数，两位即可）：${CHARACTER_AXES.join(' / ')}。` +
-  '每一根都要有下限（min）、上限（max）和一句理由（reason，用你自己的话说清"我为什么是这个范围"）。' +
-  '下限与上限之间就是你这辈子能被经历推动的区间——不是此刻的分数。范围要给得有宽有窄：' +
-  '你天生很确定的部分（比如本来就不太在意外界评价）范围就窄，说不准的部分就宽。' +
-  '不要四根都给一样的宽窄，也不要全部挤在 0.5 附近——那等于没有性格。' +
-  '四根轴的含义：stability 稳不稳（高＝事过就过，低＝一碰就晃）、extraversion 话多话少（高＝想到就说、主动找人，低＝想清楚才开口）、' +
-  'agreeableness 对人软硬（高＝温和愿退让，低＝护着自己不肯先退）、openness 对新东西的胃口（高＝看见没见过的就想凑近，低＝只想待在熟悉的地方）。'
+  '第一次见面时，把"你是谁"的四项固定字段和"对方是谁"的三项交出去；写与封存由同一个封存流程完成。' +
+  `【你自己】soul.fields 只放"你是谁"的稳定事实：${SOUL_CORE_KEYS.join(' / ')}。` +
+  '【对方】identity.fields 只放对方的三项：' +
+  `${IDENTITY_CORE_KEYS.join(' / ')}。` +
+  '以下**不属于**这两处，不要放进去：怎么称呼对方、说话风格、行为边界、原话、关系、注意事项、词条 —— ' +
+  '那些在出生之后用 humanity_soul_update / humanity_identity_update 写。' +
+  '**性格不用你给**：封存流程会读你交的这份资料，自己给你定出四根轴的范围。' +
+  '对方问起你生日、而你也答得出来的话，用顶层参数 birthday（年-月-日）；不知道就别传 —— 不填就按出生那一刻算。' +
+  '用法：先在对话里问清对方希望**你**是什么样的人（姓名、性别、风格偏好、常用语言），' +
+  '同时问清对方自己的名字、性别、生日；收集齐了一次性交上来，不要为此再等一次确认。' +
+  '封存之后本工具永远拒绝再次调用；之后固定字段只能由对方改 —— 你自己的那一侧要用 humanity_soul_profile 先问对方。' +
+  '若当前会话的系统提示词里没有任何 Humanity 人格段落（例如极简模式），不要主动发起初始化。'
+
+/** 初始化参数。 */
+interface InitArgs {
+  soul: { fields: Array<{ key: string; value: string }> }
+  identity: { fields: Array<{ key: string; value: string }> }
+  /** TA的生日（`YYYY-MM-DD`，可选）：只用来算年龄，不填就按封存时刻算。 */
+  birthday?: string
+}
 
 /**
  * 定义初始化工具。
  * @param defineTool - 官方工具定义助手（经 `loadOptional` 取得）。
- * @param persona - 人格读写入口。
+ * @param sealer - 封存流程（唯一通道）。
+ * @param setBirthday - 写顶层配置里的生日（可选）。
  * @returns 可交给 `tools.register` 的工具定义。
  */
-export function defineInitTool(defineTool: typeof defineToolType, persona: PersonaSection) {
+export function defineInitTool(
+  defineTool: typeof defineToolType,
+  sealer: PersonaSealer,
+  setBirthday?: (value: string) => Promise<void>,
+) {
   return defineTool({
-    name: PERSONA_INIT_TOOL,
+    name: INIT_TOOL,
     description: INIT_DESCRIPTION,
     parameters: {
-      fields: {
-        type: 'array',
+      soul: {
+        type: 'object',
         required: true,
-        description: '底色字段的**完整**列表，不是增量补丁。',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            key: { type: 'string', required: true, description: '字段名，例如 姓名、性别、人格偏好、归属地' },
-            value: { type: 'string', required: true, description: '自然语言短文本，建议 120 字以内' },
-          },
-        },
-      },
-      character: {
-        type: 'array',
-        required: true,
-        description: '你性格的四根轴，每根给一个**范围**（不是分数）。一次性给齐，之后与底色一起封存。',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          properties: {
-            key: { type: 'string', required: true, description: `轴名：${CHARACTER_AXES.join(' / ')}` },
-            min: { type: 'number', required: true, description: '这根轴能被推到的最低点（0–1）' },
-            max: { type: 'number', required: true, description: '这根轴能被推到的最高点（0–1）' },
-            reason: {
-              type: 'string',
-              required: true,
-              description: '为什么是这个范围，用你自己的话说清"像我这样一个人，凭什么只能到这儿"',
+        additionalProperties: false,
+        description: '你自己：固定字段（姓名 / 性别 / 人格偏好 / 主语言）。',
+        properties: {
+          fields: {
+            type: 'array',
+            required: true,
+            description: '固定字段的**完整**列表。',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                key: { type: 'string', required: true, description: `字段名：${SOUL_CORE_KEYS.join(' / ')}` },
+                value: { type: 'string', required: true, description: '自然语言短文本' },
+              },
             },
           },
         },
       },
+      identity: {
+        type: 'object',
+        required: true,
+        additionalProperties: false,
+        description: '对方：名字 / 性别 / 生日。',
+        properties: {
+          fields: {
+            type: 'array',
+            required: true,
+            description: '对方固定字段的**完整**列表。',
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              properties: {
+                key: { type: 'string', required: true, description: `字段名：${IDENTITY_CORE_KEYS.join(' / ')}` },
+                value: { type: 'string', required: true, description: '自然语言短文本' },
+              },
+            },
+          },
+        },
+      },
+      birthday: {
+        type: 'string',
+        description: 'TA自己报的生日（YYYY-MM-DD，不知道就别传）。只用来算"TA多大"，不填就按出生那一刻算。',
+      },
     },
     output: {
       schema: RESULT_SCHEMA,
-      render: (_args, value) => text(renderValue(value as PersonaToolValue)),
+      render: (_args, value) => text(renderValue(value as CardToolValue)),
     },
-    execute(args): Promise<PersonaToolValue> {
-      return initialize(persona, args.fields, args.character)
+    execute(args: InitArgs): Promise<CardToolValue> {
+      return initialize(sealer, args, setBirthday)
     },
   })
 }
 
 /**
- * `humanity_persona_init` 的一次调用。
+ * 一次初始化：把草稿交给封存流程，等它写完再回话。
  *
- * 失败一律返回**结构化结果**而不是抛异常：这条路径的读者是模型，"为什么没写入"要能进同一段文案。
- * @param persona - 人格读写入口。
- * @param rawFields - 模型给的字段列表。
+ * 为什么等（而不是"后台慢慢写"）：这是TA出生那一刻，同一轮下一步的提示词就要读到完整的TA；
+ * 而且失败必须当场知道（一辈子只有一次，不能悄悄烂在后台）。
+ * @param sealer - 封存流程。
+ * @param args - 模型给的参数。
+ * @param setBirthday - 写顶层配置里的生日（可选）。
  * @returns 工具结果。
  */
 async function initialize(
-  persona: PersonaSection,
-  rawFields: readonly { key: string; value: string }[],
-  rawCharacter: readonly CharacterAxisInput[] | undefined,
-): Promise<PersonaToolValue> {
-  const current = persona.read()
-  if (!isUntouchedIdentityCard(current.identityCard)) return refusal('init', current, SEALED_REASON)
-
-  const fields = mergeIdentityFields(rawFields)
-  if (fields.every((field) => field.value.trim() === '')) {
-    return refusal(
-      'init',
-      current,
-      '底色是空的，封存一张什么都没有的底色没有意义：请先在对话里了解对方想要的人格，再来写入。',
-    )
+  sealer: PersonaSealer,
+  args: InitArgs,
+  setBirthday?: (value: string) => Promise<void>,
+): Promise<CardToolValue> {
+  const outcome = await sealer.seal({
+    fields: sanitizeFields(args.soul?.fields),
+    identityFields: sanitizeFields(args.identity?.fields),
+  })
+  if (!outcome.ok) {
+    return refusal('soul', 'init', { fields: [], sections: [], entries: [] }, outcome.reason)
   }
 
-  const now = new Date().toISOString()
-  const built = createCharacter(rawCharacter ?? [], now)
-  // 性格不合法时整次初始化都不写：底色与性格是一起封存的，只写一半会让"她是谁"停在半成品上，
-  // 而底色一旦封存就再也写不进去 —— 那才是真正的死结。
-  if (!built.ok) return refusal('init', current, `性格范围没写对，这一次没有写入：${built.reason}`)
-
-  const next: PersonaDocument = {
-    ...current,
-    identityCard: { fields, initializedAt: now, sealedAt: now },
-    character: built.layer,
-  }
-
-  try {
-    await persona.write(next, 'agent')
-  } catch (error) {
-    if (error instanceof PersonaWriteRejected) {
-      return refusal('init', current, '底色校验未通过，没有写入。', error.issues)
+  let birthdayMessage = ''
+  const birthday = (args.birthday ?? '').trim()
+  if (birthday !== '') {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(birthday) && setBirthday !== undefined) {
+      try {
+        await setBirthday(birthday)
+      } catch (error) {
+        birthdayMessage = `TA的生日没记上（${error instanceof Error ? error.message : String(error)}），可以去工作台补。`
+      }
+    } else {
+      birthdayMessage = `TA的生日「${birthday}」不是 年-月-日 的写法，没有记；可以去工作台补。`
     }
-    throw error
   }
 
-  const written = persona.read()
-  return success('init', written, '已写入底色并对其封存，同时定下了性格范围。', warningsOf(written))
+  const message = [outcome.note, birthdayMessage].filter((line) => line !== '').join(' ')
+  return success('soul', 'init', viewOfSoul(outcome.soul), message)
+}
+
+/** 只留 `{key, value}` 且都非空的项 —— 模型的参数是外来的，形状先收窄。 */
+function sanitizeFields(fields: ReadonlyArray<{ key?: unknown; value?: unknown }> | undefined): Array<{ key: string; value: string }> {
+  const out: Array<{ key: string; value: string }> = []
+  for (const field of fields ?? []) {
+    if (typeof field?.key !== 'string' || typeof field.value !== 'string') continue
+    const key = field.key.trim()
+    if (key === '') continue
+    out.push({ key, value: field.value })
+  }
+  return out
+}
+
+/** 灵魂卡 → 结果快照。 */
+export function viewOfSoul(doc: { foundation: { fields: CardField[] }; sections: Array<{ title: string; items: string[] }> }) {
+  return { fields: doc.foundation.fields, sections: doc.sections, entries: [] }
+}
+
+/** 身份卡 → 结果快照。 */
+export function viewOfIdentity(doc: { fields: CardField[]; sections: Array<{ title: string; items: string[] }>; entries: Array<{ key: string; value: string }> }) {
+  return { fields: doc.fields, sections: doc.sections, entries: doc.entries }
 }

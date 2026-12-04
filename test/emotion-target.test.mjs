@@ -2,8 +2,8 @@
  * 情绪**对象**（OCC 的归因）的回归测试。
  *
  * 这一层补的是"这股情绪冲谁"。它最容易坏在两个地方：
- * 1. 两种完全不同对象的同一种情绪被并成一条（"对TA生气"和"对自己生气"混了）；
- * 2. 对冲不分对象（对TA的火把对事的快乐一起吃掉）。
+ * 1. 两种完全不同对象的同一种情绪被并成一条（"对对方生气"和"对自己生气"混了）；
+ * 2. 对冲不分对象（对对方的火把对事的快乐一起吃掉）。
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
@@ -57,13 +57,13 @@ test('target 省略时按 world（对事）处理', () => {
   assert.equal(state.charges[0]?.target, 'world')
 })
 
-test('对冲只在同一对象内：对TA的火吃不掉对事的高兴', () => {
+test('对冲只在同一对象内：对对方的火吃不掉对事的高兴', () => {
   const charges = [
     { kind: 'joy', target: 'world', intensity: 60, cause: '', since: T0 },
     { kind: 'anger', target: 'user', intensity: 80, cause: '', since: T0 },
   ]
   const result = reconcile(charges)
-  // 喜悦 60（对事）不该被对TA的愤怒压下去。
+  // 喜悦 60（对事）不该被对对方的愤怒压下去。
   assert.equal(result.find((charge) => charge.kind === 'joy')?.intensity, 60)
 })
 

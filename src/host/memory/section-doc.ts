@@ -83,10 +83,10 @@ export interface MemoryRequestView {
   value: string
 }
 
-/** 上一次被她想起来的其中一条。 */
+/** 上一次被TA想起来的其中一条。 */
 export interface RecalledItemView {
   /**
-   * 正文；`withheld` 为真时是空串（界面自己说"她不想说"）。
+   * 正文；`withheld` 为真时是空串（界面自己说"TA不想说"）。
    *
    * 为什么不把秘密的正文塞进来：工作台的"为什么想起"是一扇**没有门槛**的窗，
    * 秘密要看必须走「我要看」那两步。这里泄露一次，那道坎就白设了。
@@ -94,7 +94,7 @@ export interface RecalledItemView {
   what: string
   /** 相关度档位（`high` / `mid` / `low`）—— 给人看的说法，不是分数。 */
   match: string
-  /** 她想起了这件事，但不想说。 */
+  /** TA想起了这件事，但不想说。 */
   withheld: boolean
 }
 
@@ -127,7 +127,7 @@ export interface MemoryDocument {
   /** 上一次动作的结论（给界面显示"看过了"或"没看成"）。 */
   notice: string
   /**
-   * 上一次回忆（"她为什么想起这条"）。
+   * 上一次回忆（"TA为什么想起这条"）。
    *
    * 这是设计里最容易被省掉、但价值最高的一块：没有它，用户永远只看到结果，
    * 学不会和这套记忆相处 —— 也不知道某条记忆到底是因为话里提到、还是因为太牢。

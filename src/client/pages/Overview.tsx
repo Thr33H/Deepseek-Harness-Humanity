@@ -29,14 +29,20 @@ import {
   metricValueStrong,
 } from '../metric-styles.js'
 import type { MemoryWorkbenchController } from '../memory-controller.js'
-import type { PersonaWorkbenchController } from '../persona-controller.js'
+import type { SoulWorkbenchController } from '../persona-controller.js'
 import { headingWithHint, panel, panelTitle } from '../styles.js'
 import { stamp } from '../time-text.js'
 import { ageText } from './Soul.js'
 
 /** 概览页属性。四个控制器都可能缺席（宿主只接上一部分视图时）。 */
 export interface OverviewPageProps extends PropsLocale<typeof NS> {
-  persona?: PersonaWorkbenchController
+  /**
+   * 灵魂卡控制器：这一页要的"她叫什么 / 多大"全在灵魂卡上。
+   *
+   * 身份卡（对方的名字 / 生日）不在这里读：概览回答的是"她此刻的样子"，
+   * 对方的信息只在身份卡页维护。
+   */
+  soul?: SoulWorkbenchController
   emotion?: EmotionWorkbenchController
   memory?: MemoryWorkbenchController
   evolution?: EvolutionWorkbenchController
@@ -64,10 +70,10 @@ interface Metric {
 
 /**
  * 渲染一行指标。
- * @param props - 字典与这一格的内容。
+ * @param props - 这一格的内容（名称与值都已由页面本地化好）。
  * @returns 一行。
  */
-function MetricRow({ t, metric }: { t: PropsLocale<typeof NS>['t']; metric: Metric }) {
+function MetricRow({ metric }: { metric: Metric }) {
   const label = (
     <dt style={{ ...metricLabelSmall, ...headingWithHint }}>
       {metric.label}
@@ -115,7 +121,7 @@ function MetricSection({
       </h2>
       <dl style={metricList}>
         {metrics.map((metric) => (
-          <MetricRow key={metric.key} t={t} metric={metric} />
+          <MetricRow key={metric.key} metric={metric} />
         ))}
       </dl>
     </section>
@@ -131,17 +137,17 @@ function fieldValue(fields: readonly { key: string; value: string }[], key: stri
  * 概览页。
  * @param props - 字典座位与四个控制器。
  */
-export function OverviewPage({ t, persona, emotion, memory, evolution, birthday = '' }: OverviewPageProps) {
-  const personaController = persona ?? { subscribe: NOOP_SUBSCRIBE, getSnapshot: () => undefined }
+export function OverviewPage({ t, soul, emotion, memory, evolution, birthday = '' }: OverviewPageProps) {
+  const soulController = soul ?? { subscribe: NOOP_SUBSCRIBE, getSnapshot: () => undefined }
   const emotionController = emotion ?? { subscribe: NOOP_SUBSCRIBE, getSnapshot: () => undefined }
   const memoryController = memory ?? { subscribe: NOOP_SUBSCRIBE, getSnapshot: () => undefined }
   const evolutionController = evolution ?? { subscribe: NOOP_SUBSCRIBE, getSnapshot: () => undefined }
 
   // 第三个参数是服务端渲染用的快照：缺了它 SSR 会直接报错。
-  const personaState = useSyncExternalStore(
-    personaController.subscribe,
-    personaController.getSnapshot,
-    personaController.getSnapshot,
+  const soulState = useSyncExternalStore(
+    soulController.subscribe,
+    soulController.getSnapshot,
+    soulController.getSnapshot,
   )
   const emotionState = useSyncExternalStore(
     emotionController.subscribe,
@@ -161,15 +167,15 @@ export function OverviewPage({ t, persona, emotion, memory, evolution, birthday 
 
   // 概览是首页：打开它就把四份数据各读一次（它们各自有别的轮询节奏，这里只保证"这一刻是新的"）。
   useEffect(() => {
-    if (persona !== undefined) void persona.load()
+    if (soul !== undefined) void soul.load()
     if (emotion !== undefined) void emotion.load({ quiet: true })
     if (memory !== undefined) void memory.load({ quiet: true })
     if (evolution !== undefined) void evolution.load({ quiet: true })
-  }, [persona, emotion, memory, evolution])
+  }, [soul, emotion, memory, evolution])
 
   const unavailable = t('workbench.metric.unavailable')
-  const fields = personaState?.draft.identityCard.fields ?? []
-  const sealedAt = personaState?.stored.identityCard.sealedAt ?? ''
+  const fields = soulState?.draft.foundation.fields ?? []
+  const sealedAt = soulState?.stored.foundation.sealedAt ?? ''
 
   // ── 她是谁 ────────────────────────────────────────────────────────────────
   const name = fieldValue(fields, '姓名')

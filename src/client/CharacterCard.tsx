@@ -21,10 +21,8 @@ import type { CSSProperties } from 'react'
 
 import { CHARACTER_AXES, CHARACTER_AXIS_TEXT } from '../host/persona/constants.js'
 import type { CharacterAxis } from '../host/persona/types.js'
-import { CardSaveButton, type CardProps } from './PersonaCards.js'
+import { CardPanel, type SoulCardProps } from './PersonaCards.js'
 import { readOnlyValue, textarea } from './editor-styles.js'
-import { InfoHint } from './InfoHint.js'
-import { headingWithHint, panel, panelTitle } from './styles.js'
 
 /** 一根轴占一块：标题行（名字 + 范围）→ 轨道 → 当前值 → 理由。 */
 const axisBlock: CSSProperties = {
@@ -180,27 +178,14 @@ function UnitInput({ label, value, disabled, onCommit }: {
  * @param props - 字典座位、控制器、当前快照与当前模式权限。
  * @returns 性格卡片。
  */
-export function CharacterCardEditor({ t, controller, state, policy }: CardProps) {
+export function CharacterCardEditor({ t, controller, state, policy }: SoulCardProps) {
   const readOnly = state.saving || !state.writable
   const character = state.draft.character
   const ready = character.derivedAt !== '' && character.axes.length > 0
   const editable = !readOnly
 
   return (
-    <section style={panel}>
-      <h2 style={{ ...panelTitle, ...headingWithHint }}>
-        {t('persona.characterCard')}
-        <InfoHint label={t('persona.characterHint')} />
-        {policy.characterReason ? (
-          <CardSaveButton
-            t={t}
-            controller={controller}
-            state={state}
-            policy={policy}
-            enabled={policy.characterReason}
-          />
-        ) : null}
-      </h2>
+    <CardPanel title={t('persona.characterCard')} hint={t('persona.characterHint')}>
 
       {ready ? (
         CHARACTER_AXES.map((key) => {
@@ -275,6 +260,6 @@ export function CharacterCardEditor({ t, controller, state, policy }: CardProps)
       ) : (
         <p style={pending}>{t('persona.characterPending')}</p>
       )}
-    </section>
+    </CardPanel>
   )
 }

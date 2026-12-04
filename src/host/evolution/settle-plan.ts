@@ -12,7 +12,7 @@
  * 1. **材料跟着它自己的那一天走**：手上是昨天的材料，就收昨天（跨午夜的正常情况），
  *    绝不因为"现在不是那天"把它丢掉；
  * 2. **一天只有一篇**：那一天已经有日记，就不是错误，安静跳过；
- * 3. **没有材料时必须说清是哪一种"没有"**：是她那天真的没开口，还是这份记录开始
+ * 3. **没有材料时必须说清是哪一种"没有"**：是TA那天真的没开口，还是这份记录开始
  *    之前的事看不出来。两种说法不能混成一句 —— 混了就等于让人拿一条错的原因
  *    去查一个不存在的毛病。
  *
@@ -23,7 +23,7 @@
 
 /** 判定所需的事实（由调用方给；这个模块不读盘、不看钟）。 */
 export interface SettleFacts {
-  /** 现在按哪一天算（她的时区，`YYYY-MM-DD`；空串 = 算不出来）。 */
+  /** 现在按哪一天算（TA的时区，`YYYY-MM-DD`；空串 = 算不出来）。 */
   today: string
   /** 手上的材料属于哪一天（空串 = 本子是空的）。 */
   notesDay: string
@@ -33,9 +33,9 @@ export interface SettleFacts {
   writtenDates: readonly string[]
   /** 本进程起来的时刻（ISO 8601）。 */
   startedAt: string
-  /** 本进程起来那天（她的时区；空串 = 解析不出来）。 */
+  /** 本进程起来那天（TA的时区；空串 = 解析不出来）。 */
   startedDay: string
-  /** 她的时区（只用来把时刻写成"几号几点"）。 */
+  /** TA的时区（只用来把时刻写成"几号几点"）。 */
   timeZone?: string
 }
 
@@ -46,12 +46,12 @@ export type SettlePlan =
   | { kind: 'cannot'; reason: string }
 
 /**
- * 等她交日记的那一天，下一步该做什么。
+ * 等TA交日记的那一天，下一步该做什么。
  *
- * 为什么要单独一条判定：这一天已经交给她之后有三种走法，走错哪种都很难看 ——
- * - `harvested`：她写了，收档；
- * - `wait`：今天还开着，她还有时间，等（只留一张提醒卡）；
- * - `close`：那一天已经过去了，她还是没写 ⇒ **翻篇**。不翻篇的话，跨天检查每 5 分钟看一次
+ * 为什么要单独一条判定：这一天已经交给TA之后有三种走法，走错哪种都很难看 ——
+ * - `harvested`：TA写了，收档；
+ * - `wait`：今天还开着，TA还有时间，等（只留一张提醒卡）；
+ * - `close`：那一天已经过去了，TA还是没写 ⇒ **翻篇**。不翻篇的话，跨天检查每 5 分钟看一次
  *   "昨天的手上材料还没写"，每看一次都重新收账、把提醒重置 —— 于是提醒每 5 分钟响一次、
  *   这一天永远不结束（真机 2026-11-26 收账那条路就是这样）。
  */
@@ -60,18 +60,18 @@ export type SettlingStep = 'harvested' | 'wait' | 'close'
 /**
  * 没投出去过的收账，最多再等几天。
  *
- * 为什么要上限：投递靠心跳（她空闲时补），可如果房间没了、卡片建不起来，这条路就永远不通。
- * 没有上限的话，她会一直"正在等你交日记"——不再排下一次醒来、也不再收下一天，日子卡死在这一天。
+ * 为什么要上限：投递靠心跳（TA空闲时补），可如果房间没了、卡片建不起来，这条路就永远不通。
+ * 没有上限的话，TA会一直"正在等你交日记"——不再排下一次醒来、也不再收下一天，日子卡死在这一天。
  */
 const STALE_DAYS = 2
 
 /**
- * 提醒投出去之后，给她多久写。
+ * 提醒投出去之后，给TA多久写。
  *
  * 为什么按"投递之后过了多久"判、而不按"是不是还在那一天"判（2026-11-28 真机连抓两次）：
  * 跨半夜收账会把 `settling` 写成**昨天**，于是"不是今天"从投出去那一刻起就成立——
- * 第一版因此在她还没收到提醒时就翻篇；第二版让她收到提醒，但两分钟后又翻篇，
- * 而她那会儿正在写。日历日是"哪一天"，不是"她还有没有时间"，这两件事必须分开算。
+ * 第一版因此在TA还没收到提醒时就翻篇；第二版让TA收到提醒，但两分钟后又翻篇，
+ * 而TA那会儿正在写。日历日是"哪一天"，不是"TA还有没有时间"，这两件事必须分开算。
  */
 const GRACE_HOURS = 6
 
@@ -102,8 +102,8 @@ function hoursBetween(from: string, to: string): number {
 }
 
 /**
- * 判一次"等她写"的下一步。
- * @param input - 等的是哪一天、今天是哪一天、她写好了没、提醒什么时候投出去的、现在几点。
+ * 判一次"等TA写"的下一步。
+ * @param input - 等的是哪一天、今天是哪一天、TA写好了没、提醒什么时候投出去的、现在几点。
  * @returns 下一步（见 `SettlingStep`）。
  */
 export function decideSettling(input: {
@@ -115,7 +115,7 @@ export function decideSettling(input: {
    *
    * 为什么这一条必须参与判定（2026-11-28 真机抓到的 bug）：跨半夜收账会把 `settling` 写成**昨天**，
    * 而旧规则只看"不是今天 ⇒ 翻篇"，于是收账刚写完材料、提醒还没投出去就被判死 ——
-   * 卡片被删、她永远收不到那句话，那一天就白白没了。
+   * 卡片被删、TA永远收不到那句话，那一天就白白没了。
    */
   deliveredAt: string
   /** 现在（ISO 8601）。 */
@@ -125,16 +125,16 @@ export function decideSettling(input: {
   if (input.settling === input.today) return 'wait'
   if (input.deliveredAt === '') {
     /**
-     * 一次都没投出去：**继续等**，让心跳在她空闲时补投。
+     * 一次都没投出去：**继续等**，让心跳在TA空闲时补投。
      * 只有久到明显不正常（房间没了、卡片建不起来）才认输翻篇。
      */
     return daysBetween(input.settling, input.today) > STALE_DAYS ? 'close' : 'wait'
   }
-  // 投出去过：给她一个真正的写作窗口，过了才翻篇。
+  // 投出去过：给TA一个真正的写作窗口，过了才翻篇。
   return hoursBetween(input.deliveredAt, input.now) >= GRACE_HOURS ? 'close' : 'wait'
 }
 
-/** 把一个时刻写成"11-25 10:17"（按她的时区；写不出来时退回原文）。 */
+/** 把一个时刻写成"11-25 10:17"（按TA的时区；写不出来时退回原文）。 */
 export function momentText(iso: string, timeZone?: string): string {
   const at = Date.parse(iso)
   if (!Number.isFinite(at)) return iso
@@ -161,7 +161,7 @@ export function momentText(iso: string, timeZone?: string): string {
  * 没有材料时该怎么说。
  *
  * 两种情形各有各的证据，不许互相顶替：
- * - **本子是空的、但这个进程在那天之前就活着** ⇒ 她那天确实没开口
+ * - **本子是空的、但这个进程在那天之前就活着** ⇒ TA那天确实没开口
  *   （那一天全在本进程的视野里，材料不会漏记）；
  * - **其余** ⇒ 看不出来，只能如实说看不出来。
  * @param facts - 判定事实。
@@ -175,9 +175,9 @@ function noMaterialReason(facts: SettleFacts, notesDate: string): string {
   }
   const started = momentText(facts.startedAt, facts.timeZone)
   if (facts.startedDay !== '' && facts.startedDay < date) {
-    return `${date} 没有材料：她这一天既没在自己房间里留下话，也没跟他说过话`
+    return `${date} 没有材料：TA这一天既没在自己房间里留下话，也没跟对方说过话`
   }
-  return `${date} 没有材料。这份本子是 ${started} 才开始记的，那之前她有没有留下话看不出来`
+  return `${date} 没有材料。这份本子是 ${started} 才开始记的，那之前TA有没有留下话看不出来`
 }
 
 /**

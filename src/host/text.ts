@@ -138,12 +138,12 @@ export function similarity(left: string, right: string): number {
  * 为什么需要：那一行是给人看的短句（`日常：「小明」「对方」`），直接塞进提示词就成了
  * "「小明」「对方」不在你身边"，读起来像在念清单。
  * @param raw - 那一行的原文。
- * @returns 一个名字；取不出来时给空串（调用方退回"他"）。
+ * @returns 一个名字；取不出来时给空串（调用方退回"对方"）。
  */
 export function pickUserName(raw: string): string {
   const text = raw.trim()
   if (text === '') return ''
-  // 优先取引号里的第一个名字：她写这一行时就是用「」把名字圈出来的。
+  // 优先取引号里的第一个名字：TA写这一行时就是用「」把名字圈出来的。
   const quoted = /[「『"“]([^」』"”]{1,20})[」』"”]/.exec(text)
   if (quoted?.[1] !== undefined && quoted[1].trim() !== '') return quoted[1].trim()
   // 否则去掉"日常："这类前缀，再把引号与空白清掉。

@@ -112,7 +112,9 @@ test('自进化页：子标签把内容分开，一次只画一份（用户要�
   assert.match(todos, /workbench\.evolution\.grow\.title/)
   assert.doesNotMatch(todos, /workbench\.evolution\.works\.title/)
   assert.match(works, /workbench\.evolution\.works\.title/)
-  assert.match(works, /workbench\.evolution\.room\.title/, '房间归"作品"栏（都是她名下的东西）')
+  // 2026-11-30（0.10.29）：房间的设置搬到「设置」页 —— "设置是唯一调参处"，自主页只展示她自己的东西。
+  // 这条判据跟着搬家：作品栏里**不该**再有房间那一块（老断言是"房间归作品栏"，自那次改版起就是红的）。
+  assert.doesNotMatch(works, /workbench\.evolution\.room\.title/, '房间已搬到设置页')
   // 「留言」并进了"此刻"（0.10.31：原来独立的"对你说"标签太单薄，取消了）。
   assert.match(now, /workbench\.evolution\.tell\.title/)
   // 「今天的账」用户看过之后觉得不需要，已删除 —— 这里钉住"别再回来"。

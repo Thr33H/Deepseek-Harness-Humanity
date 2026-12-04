@@ -1,7 +1,7 @@
 {
   "name": "deepseek-harness-humanity",
-  "version": "0.10.64",
-  "description": "Humanity: a personification suite for DeepSeek Harness 鈥?persona, emotion, memory and her own days behind one native Web workbench.",
+  "version": "0.11.19",
+  "description": "Humanity: a personification suite for DeepSeek Harness — persona, emotion, memory and her own days behind one native Web workbench.",
   "keywords": [
     "dsh",
     "deepseek-harness",
@@ -59,6 +59,7 @@
     "build": "node scripts/build-host.mjs && node scripts/build-client.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "test": "pnpm build && node --test",
+    "ai-tells": "node scripts/ai-tells.mjs",
     "verify": "pnpm run build && pnpm run typecheck && pnpm test",
     "prepare": "node scripts/build-host.mjs && node scripts/build-client.mjs"
   },

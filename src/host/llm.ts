@@ -3,7 +3,7 @@
  *
  * 现在有**五处**用它：情绪评估（`emotion/appraise.ts`）、记忆写入（`memory/write.ts`）、
  * 记忆归拢（`memory/consolidate.ts`）、睡前收账（`evolution/index.ts`）、
- * 她自己整理信息层（`persona/grow.ts`）。
+ * TA自己整理信息层（`persona/grow.ts`）。
  * 从 `evolution/llm.ts` 提上来的理由就是第二个使用方出现了 —— 后台调用这件事与"整理会话"
  * 无关，它只关心"用谁的模型、怎么收结果"，留在 evolution 下会让情绪模块反向依赖自进化。
  *

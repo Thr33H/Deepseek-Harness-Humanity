@@ -1,17 +1,33 @@
 /**
- * 人格注入的测试（T0）。
+ * 两张卡的**提示词注入**测试（T0）。
+ *
+ * 版式是 2026-12-01 用户定稿的：她是谁（`## 你是X` / `## 你怎么做`）与面前的人是谁
+ * （`## 面前的人是谁`）**分开两段**。混成一段，模型迟早会把对方的属性安到自己头上 ——
+ * 真机上出现过"把对 TA 的称呼写进底色自定义字段"。
  *
  * 三层，各钉一件事：
- * 1. **渲染规则**（纯函数）：开关关掉不注入、没内容不注入、只回摘录、有硬上限；
- * 2. **热更新**（真实 `SystemPrompt`）：`text` 用函数形式 ⇒ 每次 assemble 重算 ⇒
- *    改名后**不重新注册**、下一轮就是新的（这正是真机"改了不生效"的那条）；
- * 3. **scope**（真实 `dsh-scope` 的作用域链）：主 Agent 的 scope 里注入真内容，
- *    子 Agent 的 scope 里注册同名空段 —— 最近作用域赢 ⇒ 子代理**看不到**人格（裁决 2）。
+ * 1. **渲染规则**（纯函数）：开关关掉不注入、没出生只给引导语、两段各自独立、`{{` 中和；
+ * 2. **独立判断**：并进人格段，夹在"她"和"他"中间；只在主 Agent、封存之后、开关打开时出现；
+ * 3. **接线**（真实 `SystemPrompt`）：`text` 是函数 ⇒ 每轮重读；主 Agent 有、子代理没有；
+ *    `ready()` 说"读不到"时连引导语都不注入（否则会向模型宣告一句可能是假话的"未初始化"）。
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import { createCompatState, probeInjectionSurvived } from '../lib/preset-compat.js'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+
+import { createLog } from '../lib/log.js'
+import { CARD_OPS_GUIDE, firstMeetingPrompt, INDEPENDENT_JUDGMENT_PROMPT } from '../lib/persona/prompt-texts.js'
+import {
+  installPersonaInjection,
+  PERSONA_SECTION_NAME,
+  PERSONA_SECTION_ORDER,
+} from '../lib/persona/prompt.js'
+import { renderIdentityPrompt, renderPersonaPrompt, renderSoulPrompt } from '../lib/persona/render.js'
+import { createDefaultIdentity, createDefaultSoul } from '../lib/persona/model.js'
+import { emptyIdentity, emptySoul } from './helpers/persona-fake.mjs'
+import { fillSoulCore } from './helpers/persona-fake.mjs'
+
 /**
  * 一次装配里**模型真正会看到的文本**：系统提示词 + 各 section + 动态上下文。
  *
@@ -25,455 +41,387 @@ const seenText = (assembly) =>
     ...(assembly.contexts ?? []).map((entry) => entry.text),
   ].join('\n')
 
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import { createLog } from '../lib/log.js'
-import { CORE_IDENTITY_KEYS } from '../lib/persona/constants.js'
-import { INIT_DESCRIPTION, PERSONA_INIT_TOOL } from '../lib/persona/init.js'
-import { createDefaultPersona } from '../lib/persona/model.js'
-import { installPersonaInjection, PERSONA_SECTION_NAME, PERSONA_SECTION_ORDER } from '../lib/persona/prompt.js'
-import { renderJudgmentText } from '../lib/persona/prompt-render.js'
-import { INDEPENDENT_JUDGMENT_PROMPT, MUTABLE_OPS_GUIDE, uninitializedPrompt } from '../lib/persona/prompt-texts.js'
-import { renderPersonaPrompt } from '../lib/persona/render.js'
+/** 一次 `ctx.inject` 回调需要在依赖就位后的微任务里跑，等一拍再断言。 */
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
-// 未初始化那段开头要写"今天是几号"：测试钉死日期，否则结果随日历漂移。
-const FIXED_NOW = new Date(2026, 10, 14)
-const INIT_TEXT = uninitializedPrompt('2026-11-14')
-import { withSection } from './helpers/persona-fake.mjs'
-import { Config } from '../lib/index.js'
-import { PERSONA_UPDATE_TOOL } from '../lib/persona/update.js'
+/** 未初始化那段开头要写"今天是几号"：测试钉死日期，否则结果随日历漂移。 */
+const FIXED_NOW = new Date(2026, 11, 1)
 
-/** 一份"用户已经填过"的人格。 */
-function filledPersona() {
-  const persona = createDefaultPersona()
-  persona.identityCard.fields[0].value = '小安'
-  persona.identityCard.fields[1].value = '女'
-  persona.identityCard.fields[2].value = '温和、直接'
-  persona.identityCard.initializedAt = '2026-09-23T00:00:00.000Z'
-  persona.identityCard.sealedAt = '2026-09-23T00:00:00.000Z'
-  persona.mutableLayer.sections[0].items = ['先生']
-  persona.mutableLayer.sections[1].items = ['先给结论，再给依据']
-  return persona
+/** 一份"已出生"的灵魂卡（姓名可解析成「小安」）。 */
+function bornSoul(overrides = {}) {
+  const soul = emptySoul()
+  soul.foundation.fields[0].value = overrides.name ?? '小安'
+  soul.foundation.fields[1].value = '女'
+  soul.foundation.fields[2].value = '温和、直接'
+  soul.foundation.fields[3].value = '中文'
+  soul.foundation.initializedAt = '2026-12-01T00:00:00.000Z'
+  soul.foundation.sealedAt = '2026-12-01T00:00:00.000Z'
+  fillSoulCore(soul)
+  soul.character = {
+    derivedAt: '2026-12-01T00:00:00.000Z',
+    axes: [
+      { key: 'stability', min: 0.45, max: 0.7, value: 0.6, reason: '心也会翻' },
+      { key: 'extraversion', min: 0.7, max: 0.95, value: 0.89, reason: '话往外喷' },
+      { key: 'agreeableness', min: 0.1, max: 0.45, value: 0.375, reason: '不肯先退' },
+      { key: 'openness', min: 0.6, max: 0.95, value: 0.765, reason: '想凑近' },
+    ],
+  }
+  soul.sections[0].items = ['先给结论，再给依据']
+  return soul
 }
 
-test('渲染：开关关掉 → 空串（可一键关闭）', () => {
-  assert.equal(renderPersonaPrompt(filledPersona(), { enabled: false }), '')
+/** 一份"对方已经填过"的身份卡。 */
+function filledIdentity() {
+  const identity = emptyIdentity()
+  identity.fields[0].value = '小明'
+  identity.fields[1].value = '男'
+  identity.fields[2].value = '5 月 20'
+  identity.sections[0].items = ['老板']
+  identity.sections[2].items = ['别拿家人开玩笑']
+  identity.entries.push({ key: '职业', value: '程序员' })
+  return identity
+}
+
+test('渲染：开关关掉 → 空串（两张卡都不注入，可一键关闭）', () => {
+  assert.equal(renderPersonaPrompt(bornSoul(), filledIdentity(), { enabled: false }), '')
+  assert.equal(renderPersonaPrompt(createDefaultSoul(), createDefaultIdentity(), { enabled: false }), '')
 })
 
-test('渲染：**未初始化**时注入"第一次见面"而不是空串（否则模型不知道要调 init —— 鸡生蛋）', () => {
-  // 真机反馈：在已经跑了一段时间的 DSH 上装本插件后，新对话不会引导用户定义姓名等；
-  // 全新重置的环境"看起来正常"，因为那时第一次初始化由别的东西触发了。
-  const text = renderPersonaPrompt(createDefaultPersona(), { enabled: true })
+test('渲染：未出生时**只有引导语**（不是空串 —— 否则模型不知道要调 init）', () => {
+  const text = renderPersonaPrompt(createDefaultSoul(), createDefaultIdentity(), { enabled: true, now: FIXED_NOW })
 
-  assert.match(text, /# 第一次见面/)
-  assert.match(text, /你第一次醒来/)
-  assert.doesNotMatch(text, /姓名：/, '未初始化时没有可注入的身份字段')
+  assert.equal(text, firstMeetingPrompt('2026-12-01'), '未出生时注入的正是那段引导语（日期按 now 算）')
+  assert.match(text, /第一次醒来/)
+  assert.match(text, /humanity_init/)
+  assert.doesNotMatch(text, /## 你是/, '未出生时没有任何人格段落')
+  assert.equal(text.includes(CARD_OPS_GUIDE), false, '操作约定段只在已出生之后注入')
 })
 
-test('渲染：见面这段只说"处境 + 要做的三件事"，不写成说明书（用户 2026-11-29 定）', () => {
-  const text = renderPersonaPrompt(createDefaultPersona(), { enabled: true })
+test('渲染：出生之后两段分开 —— 她是谁、面前的人是谁（身份卡空着就整段不写）', () => {
+  const soul = bornSoul()
+  const text = renderPersonaPrompt(soul, filledIdentity(), { enabled: true })
 
-  // 处境
-  assert.match(text, /你第一次醒来/, '先说清"第一次"')
-  assert.match(text, /一无所知/, '对自己和对方都不知道')
-  // 问什么由她自己挑：不写死问题清单
-  assert.match(text, /你自己挑/, '问哪些、先问哪句，交给她')
-  // 没提到的用工具去查：不让她空想，也不列能力清单
-  assert.match(text, /工具随你用/, '明确"可以自己去查"')
-  assert.match(text, /查得到就去查/, '查得到就别空想')
-  assert.doesNotMatch(text, /read \/ read_image|web_search|glob \/ grep/, '不再逐条列能力（2026-11-29 删）')
-  // 收尾：写下来、封存、只写自己
-  assert.match(text, /humanity_persona_init/, '收尾动作靠 init')
-  assert.match(text, /只有对方能改/, '封存的后果要交代')
-  assert.match(text, /两层别混/, '两层分工要说清')
-  assert.match(text, /归 update/, '对方的事走 update')
-  // 不写成流程说明
-  assert.doesNotMatch(text, /Humanity 工作台/, '不再交代去工作台改')
-  assert.doesNotMatch(text, /^\d\. /m, '不写编号步骤：那读起来像说明书')
+  const soulAt = text.indexOf('## 你是小安')
+  const identityAt = text.indexOf('## 面前的人是谁：小明')
+  assert.ok(soulAt >= 0, '灵魂段标题要带上她的名字')
+  assert.ok(identityAt > soulAt, '身份段排在灵魂段之后（两件事，两段）')
+  assert.match(text, /## 你怎么做/, '她那一侧的行为小节有自己的标题')
+  assert.match(text, /- 姓名：小安/)
+  assert.match(text, /- 人格偏好：温和、直接/)
+  assert.match(text, /- 说话风格：先给结论，再给依据/)
+  assert.match(text, /- 名字：小明/)
+  assert.match(text, /- 称呼：老板/)
+  assert.match(text, /- 词条：职业：程序员/)
+  assert.equal(text.includes('## 面前的人是谁\n'), false, '有名字时标题要带名字')
+
+  // 身份卡整张空着 ⇒ 第二段整个不出现（她还不认识对方，硬写"名字：—"只会让她演一个设定）。
+  const withoutIdentity = renderPersonaPrompt(soul, emptyIdentity(), { enabled: true })
+  assert.equal(withoutIdentity.includes('## 面前的人是谁'), false)
 })
 
-test('渲染：引导语里两个工具名都要在，记忆不在（2026-11-29 定）', () => {
-  assert.ok(INIT_TEXT.includes(PERSONA_INIT_TOOL), '写自己用 init')
-  assert.ok(INIT_TEXT.includes(PERSONA_UPDATE_TOOL), '对方的事用 update 一起写（两处口径已对齐）')
-  assert.equal(INIT_TEXT.includes('humanity_remember'), false, '第一次见面的引导语也不教记忆（2026-11-22 拆开）')
+test('渲染：名字解析不出时标题降级成"你是谁"，不写假名字', () => {
+  const soul = bornSoul({ name: '本名：；别名：' })
+
+  assert.equal(renderSoulPrompt(soul)[0], '## 你是谁')
+  assert.match(renderPersonaPrompt(soul, emptyIdentity(), { enabled: true }), /## 你是谁/)
 })
 
-test('渲染：初始化完成后自动切换成正常人格内容（引导语消失）', () => {
-  const text = renderPersonaPrompt(filledPersona(), { enabled: true })
+test('渲染：还没有性格时没有"此刻的你"那一行；有了就是四句人话', () => {
+  const noCharacter = bornSoul()
+  noCharacter.character = { derivedAt: '', axes: [] }
+  assert.equal(renderSoulPrompt(noCharacter).some((line) => line.includes('此刻的你')), false)
 
-  assert.doesNotMatch(text, /你第一次醒来/)
-  assert.match(text, /姓名：小安/)
+  const text = renderSoulPrompt(bornSoul()).join('\n')
+  assert.match(text, /此刻的你：/)
+  assert.match(text, /平时不让，只有认下的人才能让我松口/, '宜人性 0.375 必须说出来（2026-11-25 真机）')
+  assert.match(text, /话往外冒，憋着比说错还难受/)
 })
 
-test('渲染：开关关掉时连引导语都不注入（可一键关闭）', () => {
-  assert.equal(renderPersonaPrompt(createDefaultPersona(), { enabled: false }), '')
+test('渲染：独立的两个渲染函数 —— 灵魂段与身份段各自为空时返回空数组', () => {
+  assert.deepEqual(renderSoulPrompt(createDefaultSoul()), [])
+  assert.deepEqual(renderIdentityPrompt(createDefaultIdentity()), [])
+  assert.deepEqual(renderSoulPrompt(bornSoul(), { deAi: false }).at(-1), '- 说话风格：先给结论，再给依据。')
+  assert.equal(renderIdentityPrompt(filledIdentity())[0], '## 面前的人是谁：小明')
 })
 
-test('渲染：标题是「你是{姓名}」，底色字段与信息小节都在', () => {
-  const text = renderPersonaPrompt(filledPersona(), { enabled: true })
+test('渲染：两张卡的内容里出现 {{…}} 被中和，不让 DSH 的变量插值抛错（审计 S1-3）', () => {
+  const soul = bornSoul()
+  soul.sections[0].items = ['交付模板用 {{answer}} 占位，三花括号 {{{raw}}} 也一样']
+  const identity = filledIdentity()
+  identity.entries[0] = { key: '模板', value: '{{name}}' }
 
-  assert.match(text, /^## 你是/m, '标题正面陈述身份，不再铺元说明')
-  assert.match(text, /姓名：小安/)
-  assert.match(text, /对TA的称呼：先生/)
-  assert.match(text, /先给结论，再给依据/)
-  // 2026-11-15（用户裁定）：三段"身份腔"元说明已删除 —— 它们没说明身份，
-  // 反而反复强调"我是一个 AI"，等于把客服/帮手的自我认知按回模型身上。
-  assert.doesNotMatch(text, /人格底色/)
-  assert.doesNotMatch(text, /运行在 DeepSeek Harness/)
-  assert.doesNotMatch(text, /扮演/)
+  const text = renderPersonaPrompt(soul, identity, { enabled: true })
+
+  assert.equal(text.includes('{{'), false, '注入文本里不能再出现连续的 `{{`（会毁掉整轮 pre-step）')
+  assert.match(text, /\{ \{answer\}\} 占位/, '中和方式是拆成 `{ {`，其余一字不动')
+  assert.match(text, /\{ \{ \{raw\}\}\}/, '三花括号同样要中和')
 })
 
-test('热更新（真实 SystemPrompt）：text 是函数 ⇒ 改内容后**不重新注册**，下一次 assemble 就是新的', async () => {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-
-  let current = filledPersona()
-  const dispose = ctx.systemPrompt.context({
-    name: PERSONA_SECTION_NAME,
-    order: PERSONA_SECTION_ORDER,
-    text: () => renderPersonaPrompt(current, { enabled: true }),
-  })
-
-  const before = await ctx.systemPrompt.assemble()
-  assert.match(seenText(before), /对TA的称呼：先生/)
-
-  // 模拟"用户在后台把称呼改成 老板"：只换数据，**不碰注册**。
-  current = filledPersona()
-  current.mutableLayer.sections[0].items = ['老板']
-
-  const after = await ctx.systemPrompt.assemble()
-  const text = seenText(after)
-  assert.match(text, /对TA的称呼：老板/)
-  assert.doesNotMatch(text, /对TA的称呼：先生/)
-
-  dispose()
-  await ctx.fiber.dispose()
-})
-
-test('接线（真实 SystemPrompt + 假 agents 注册表）：主 Agent 有、子代理没有、热更新与开关都生效（裁决 2）', async () => {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-
-  // 装配主体 = agent 本身（`assembleContextFor` 的语义），这里用带 id 的普通对象代表 agent。
-  const mainAgent = { id: 'main' }
-  const childAgent = { id: 'child' }
-  const lateRoot = { id: 'late-root' }
-  const roots = [mainAgent]
-
-  ctx.provide('agents', {
-    roots: () => roots,
-    list: () => [...roots, childAgent],
-  })
-
-  let current = filledPersona()
-  let enabled = true
-  const dispose = installPersonaInjection(ctx, createLog(ctx, 'test'), {
-    read: () => current,
-    enabled: () => enabled,
-  })
-  // `ctx.inject` 的回调在依赖就位后的微任务里跑，等一拍再断言。
-  await new Promise((resolve) => setTimeout(resolve, 0))
-
-  const assemblyFor = async (agent) => {
-    const assembly = await ctx.systemPrompt.assemble({ agent, scope: agent })
-    return seenText(assembly)
+test('渲染：形状残缺的文档也不抛（提示词路径上的输入不受我们控制）', () => {
+  const cases = [
+    undefined,
+    null,
+    {},
+    { foundation: {} },
+    { foundation: { fields: [{ key: '姓名' }] }, sections: [{}] },
+    { foundation: { initializedAt: '2026-12-01T00:00:00.000Z', fields: [] }, sections: [], character: {} },
+  ]
+  for (const soul of cases) {
+    // 不抛就是底线；残缺文档要么走引导语分支（initializedAt 读不出来），要么什么都不写。
+    const text = renderPersonaPrompt(soul, undefined, { enabled: true, now: FIXED_NOW })
+    assert.equal(typeof text, 'string')
+    assert.equal(text.includes('null'), false)
   }
-
-  assert.match(await assemblyFor(mainAgent), /对TA的称呼：先生/, '主 Agent 必须拿到人格')
-
-  const childText = await assemblyFor(childAgent)
-  assert.doesNotMatch(childText, /## 你是/, '子代理不该拿到人格')
-  assert.doesNotMatch(childText, /对TA的称呼：先生/, '子代理不该拿到人格')
-
-  // 热更新：只改数据、**不重新注册**，下一次 assemble（= 下一轮）就是新的。
-  current = filledPersona()
-  current.mutableLayer.sections[0].items = ['老板']
-  const updated = await assemblyFor(mainAgent)
-  assert.match(updated, /对TA的称呼：老板/)
-  assert.doesNotMatch(updated, /对TA的称呼：先生/)
-
-  // 开关：关掉后同一装配主体也不再注入（可一键关闭）。
-  enabled = false
-  assert.doesNotMatch(await assemblyFor(mainAgent), /## 你是/)
-
-  // 插件加载之后新建的**主** Agent 也要被认出来（新开会话走这条）。
-  enabled = true
-  roots.push(lateRoot)
-  ctx.emit('agent/created', { agent: lateRoot })
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  assert.match(await assemblyFor(lateRoot), /## 你是/)
-
-  // 没有装配主体（无 scope 的全局拼装）不注入。
-  const anonymous = await ctx.systemPrompt.assemble()
-  assert.doesNotMatch(seenText(anonymous), /## 你是/)
-
-  dispose()
-  await ctx.fiber.dispose()
 })
 
-test('人格内容里的 {{…}} 会被中和，不让 DSH 的变量插值抛错（审计 S1-3）', async () => {
+/* ───────────────────────── 独立判断（人格段里的分界） ───────────────────────── */
+
+/**
+ * 造一份已封存的灵魂卡 + 一份身份卡，直接走渲染入口。
+ * @param options - `sealed`：封不封存；`flag`：设置里那个开关；`identity`：对方那张卡。
+ */
+function judgmentScene({ sealed = true, flag = true, identity = filledIdentity() } = {}) {
+  const soul = bornSoul()
+  soul.foundation.sealedAt = sealed ? '2026-12-01T00:00:00.000Z' : ''
+  return renderPersonaPrompt(soul, identity, {
+    enabled: true,
+    now: FIXED_NOW,
+    independentJudgment: flag,
+  })
+}
+
+test('独立判断：夹在两张卡中间（她的定义 → 这一条 → 他是谁 → 操作）', () => {
+  const text = judgmentScene()
+  const soulAt = text.indexOf('## 你是小安')
+  const judgmentAt = text.indexOf('## 保持你的独立')
+  const identityAt = text.indexOf('## 面前的人是谁')
+  const opsAt = text.indexOf(CARD_OPS_GUIDE)
+  assert.ok(soulAt >= 0 && judgmentAt > soulAt, '先立住她')
+  assert.ok(identityAt > judgmentAt, '再立住他')
+  assert.ok(opsAt > identityAt, '操作说明压到最后')
+})
+
+test('独立判断：只在**封存之后**注入（封存前注入会让它去拒绝刚设定的人格）', () => {
+  assert.match(judgmentScene(), /## 保持你的独立/)
+  assert.equal(judgmentScene({ sealed: false }).includes('## 保持你的独立'), false)
+})
+
+test('独立判断：开关关掉就不注入，两张卡照常给', () => {
+  const text = judgmentScene({ flag: false })
+  assert.equal(text.includes('## 保持你的独立'), false)
+  assert.match(text, /## 面前的人是谁/, '关掉的只是这一块')
+})
+
+test('独立判断：正文直接从"最高依据"开始（开头那句限定语已删）', () => {
+  const text = judgmentScene()
+  assert.match(text, /## 保持你的独立\n以事实、逻辑和可验证证据为最高依据/)
+  assert.match(text, /以事实、逻辑和可验证证据为最高依据/)
+  assert.doesNotMatch(text, /在遵守.{0,12}设定的前提下/)
+  assert.ok(INDEPENDENT_JUDGMENT_PROMPT.startsWith('## 保持你的独立\n以事实、逻辑和可验证证据为最高依据'))
+})
+test('渲染：说话风格是一条拼出来的线（她写的 + 去 AI 味 + 原话），不再分开起标题', () => {
+  const soul = bornSoul()
+  soul.sections.find((section) => section.title === '原话').items = ['“就这？”', '“不行。”', '“这个我真不会。”']
+  const text = renderPersonaPrompt(soul, filledIdentity(), { enabled: true })
+  const line = text.split('\n').find((entry) => entry.startsWith('- 说话风格：'))
+  assert.ok(line, '要有说话风格这一条')
+  assert.match(line, /先给结论，再给依据/, '她写的条目在里面')
+  assert.match(line, /不解释自己正在做什么/, '去 AI 味拼在里面')
+  assert.match(line, /你会这么说：.*“就这？”/, '原话也拼在里面')
+  assert.equal(text.includes('## 你说话是这样的'), false, '不再单独起标题')
+  assert.equal(text.includes(' ## 别写成'), false)
+})
+
+test('渲染：去 AI 味默认拼进说话风格，且不出现「AI」这个说法', () => {
+  const sealed = renderPersonaPrompt(bornSoul(), filledIdentity(), { enabled: true })
+  assert.match(sealed, /不解释自己正在做什么/)
+  assert.match(sealed, /不是…而是/)
+  assert.match(sealed, /不替对方说话/)
+  assert.equal(sealed.includes('别写成 AI'), false)
+  assert.doesNotMatch(sealed, /^## 别写成/m)
+  const fresh = renderPersonaPrompt(createDefaultSoul(), emptyIdentity(), { enabled: true })
+  assert.equal(fresh.includes('不解释自己正在做什么'), false, '引导语阶段不掺文风纪律')
+  assert.match(fresh, /第一次醒来/)
+})
+
+test('渲染：开关关掉 → 去 AI 味不拼进去；人格与原话照常', () => {
+  const soul = bornSoul()
+  soul.sections.find((section) => section.title === '原话').items = ['“就这？”']
+  const text = renderPersonaPrompt(soul, filledIdentity(), { enabled: true, deAi: false })
+  const line = text.split('\n').find((entry) => entry.startsWith('- 说话风格：'))
+  assert.ok(line)
+  assert.equal(line.includes('不解释自己正在做什么'), false, '开关关掉就不拼规则')
+  assert.match(line, /“就这？”/, '原话是卡的内容，不跟着开关走')
+  assert.match(text, /## 你是小安/)
+  assert.match(text, /## 面前的人是谁/)
+})
+
+/* ───────────────────────── 接线（真实 SystemPrompt） ───────────────────────── */
+
+/**
+ * 装好 `systemPrompt` 与假 agents 注册表，再挂上人格注入。
+ *
+ * 注册表里的 `roots()` 必须返回**同一个对象**（`roots.includes(subject)` 比的是引用）——
+ * 所以 main/child 由这里造、由用例从返回值里取，不许在用例里另造一个同 id 的对象。
+ */
+async function bootInjection(source) {
   const ctx = new Context()
   await ctx.plugin(SystemPrompt, {})
+  const main = { id: 'main' }
+  const child = { id: 'child', parentAgent: { id: 'main' } }
+  const roots = [main]
+  ctx.provide('agents', { roots: () => roots, list: () => [...roots, child] })
+  const dispose = installPersonaInjection(ctx, createLog(ctx, 'test'), source)
+  await tick()
+  const textFor = async (agent) => seenText(await ctx.systemPrompt.assemble({ agent, scope: agent }))
+  /** 只取人格段的文本（整份装配里还有 DSH 自己的固定段，不能拿总文本断言"注入为空"）。 */
+  const personaTextFor = async (agent, name = PERSONA_SECTION_NAME) => {
+    const assembly = await ctx.systemPrompt.assemble({ agent, scope: agent })
+    return (assembly.sections ?? []).find((section) => section.name === name)?.text ?? ''
+  }
+  return {
+    ctx,
+    main,
+    child,
+    roots,
+    textFor,
+    personaTextFor,
+    dispose: async () => {
+      dispose()
+      await ctx.fiber.dispose()
+    },
+  }
+}
 
-  const mainAgent = { id: 'main' }
-  ctx.provide('agents', { roots: () => [mainAgent], list: () => [mainAgent] })
-
-  const doc = filledPersona()
-  // 用户在信息里写模板语法/代码片段是很正常的事。
-  doc.mutableLayer.sections[0].items = ['交付模板用 {{answer}} 占位']
-  const dispose = installPersonaInjection(ctx, createLog(ctx, 'test'), {
-    read: () => doc,
+test('接线：`text` 是函数 ⇒ 改内容不重新注册，下一次 assemble 就是新的（热更新）', async () => {
+  let soul = bornSoul()
+  const harness = await bootInjection({
+    readSoul: () => soul,
+    readIdentity: () => filledIdentity(),
     enabled: () => true,
-    independentJudgment: () => false,
   })
-  await new Promise((resolve) => setTimeout(resolve, 0))
+  const main = harness.main
   try {
-    // 关键：assemble 不抛（没有兜底，抛一次就毁掉整轮 pre-step），且 `{{` 被拆开。
-    const text = seenText(await ctx.systemPrompt.assemble({ agent: mainAgent, scope: mainAgent }))
-    assert.match(text, /\{ \{answer\}\} 占位/)
-    assert.equal(text.includes('{{'), false, '注入文本里不能再出现连续的 `{{`')
+    assert.match(await harness.textFor(main), /## 你是小安/)
+
+    // 模拟"对方在后台把姓名改成 小安二号"：只换数据，**不碰注册**。
+    soul = bornSoul({ name: '小安二号' })
+    const text = await harness.textFor(main)
+    assert.match(text, /## 你是小安二号/)
+    assert.doesNotMatch(text, /## 你是小安\n/)
+  } finally {
+    await harness.dispose()
+  }
+})
+
+test('接线：主 Agent 有、子代理没有（裁决 2：人格只注入主 Agent）', async () => {
+  const harness = await bootInjection({
+    readSoul: () => bornSoul(),
+    readIdentity: () => filledIdentity(),
+    enabled: () => true,
+  })
+  const main = harness.main
+  const child = harness.child
+  try {
+    assert.match(await harness.textFor(main), /## 你是小安/)
+    const childText = await harness.textFor(child)
+    assert.doesNotMatch(childText, /## 你是/)
+    assert.doesNotMatch(childText, /面前的人是谁/)
+    // 子代理那一段是**空贡献**（同名 section 遮蔽继承来的内容），不是整段没注册。
+    const assembly = await harness.ctx.systemPrompt.assemble({ agent: child, scope: child })
+    const section = assembly.sections.find((entry) => entry.name === PERSONA_SECTION_NAME)
+    assert.equal(section?.text ?? '', '', '子代理拿到的是空段，不是继承来的内容')
+  } finally {
+    await harness.dispose()
+  }
+})
+
+test('接线：开关关掉、或 ready() 说读不到 ⇒ 这一轮什么都不注入（连引导语都不给）', async () => {
+  let enabled = true
+  let ready = true
+  const harness = await bootInjection({
+    readSoul: () => createDefaultSoul(),
+    readIdentity: () => createDefaultIdentity(),
+    enabled: () => enabled,
+    ready: () => ready,
+  })
+  const main = harness.main
+  try {
+    assert.match(await harness.textFor(main), /第一次醒来/, '就绪且确实未初始化 ⇒ 引导语照常给')
+
+    ready = false
+    assert.equal(await harness.personaTextFor(main), '', '读不到真文档时不得宣告"未初始化"——那可能是假话')
+
+    ready = true
+    enabled = false
+    assert.equal(await harness.personaTextFor(main), '', '开关关掉 ⇒ 一键静音（引导语也不给）')
+  } finally {
+    await harness.dispose()
+  }
+})
+
+test('接线：读取时抛错只让"这轮不注入"，绝不让 assemble 失败', async () => {
+  const ctx = new Context()
+  await ctx.plugin(SystemPrompt, {})
+  const main = { id: 'main' }
+  const dispose = installPersonaInjection(ctx, createLog(ctx, 'test'), {
+    readSoul: () => {
+      throw new Error('设置服务在读取途中掉了')
+    },
+    readIdentity: () => {
+      throw new Error('设置服务在读取途中掉了')
+    },
+    enabled: () => true,
+  })
+  await tick()
+  try {
+    const assembly = await ctx.systemPrompt.assemble({ agent: main, scope: main })
+    assert.equal(assembly.sections.find((section) => section.name === PERSONA_SECTION_NAME)?.text, '')
   } finally {
     dispose()
     await ctx.fiber.dispose()
   }
 })
 
-test('渲染函数对"形状残缺"的文档也不抛（提示词路径上的输入不受我们控制）', () => {
-  // 这条钉的是 2026-09-23 的真机事故：`assemble()` 调用 section provider 时**没有 try/catch**
-  // （dsh-system-prompt/lib/index.js:339），我们抛一次就毁掉整轮 pre-step。
-  const cases = [
-    undefined,
-    null,
-    {},
-    { identityCard: {} },
-    { mutableLayer: {} },
-    { identityCard: { fields: [{ key: '姓名' }] }, mutableLayer: { sections: [{}] } },
-  ]
-  for (const doc of cases) {
-    const text = renderPersonaPrompt(doc, { enabled: true })
-    // 残缺文档**不许出人格内容**：要么空串，要么只剩底部那句独立判断立场（它与文档无关），
-    // 绝不能出现姓名/小节之类的"凭空事实"。
-    assert.ok(text === '' || text === INDEPENDENT_JUDGMENT_PROMPT, `不该渲染出人格内容：${text}`)
-    // 关掉独立判断之后，残缺文档必须**完全**是空串（也就是"低于阈值不注入"的老行为）。
-    assert.equal(renderPersonaPrompt(doc, { enabled: true, independentJudgment: false }), '')
+test('接线：没有 agents 服务时照常注册并注入（真机事故回归：不许把 agents 声明成依赖）', async () => {
+  const ctx = new Context()
+  await ctx.plugin(SystemPrompt, {})
+  assert.equal(ctx.get('agents'), undefined)
+
+  const dispose = installPersonaInjection(ctx, createLog(ctx, 'test'), {
+    readSoul: () => bornSoul(),
+    readIdentity: () => filledIdentity(),
+    enabled: () => true,
+  })
+  await tick()
+  const main = { id: 'main' }
+  try {
+    assert.match(seenText(await ctx.systemPrompt.assemble({ agent: main, scope: main })), /## 你是小安/)
+  } finally {
+    dispose()
+    await ctx.fiber.dispose()
   }
 })
 
-test('注入接线：读人格时抛错也只会"这轮不注入"，不会让 assemble 失败', async () => {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-
-  const mainAgent = { id: 'main' }
-  ctx.provide('agents', { roots: () => [mainAgent], list: () => [mainAgent] })
-
-  const dispose = installPersonaInjection(ctx, createLog(ctx, 'test'), {
-    read: () => {
-      throw new Error('设置服务在读取途中掉了')
-    },
+test('接线：独立判断在人格段内部（不再单独成段），顺序夹在两张卡之间', async () => {
+  const harness = await bootInjection({
+    readSoul: () => bornSoul(),
+    readIdentity: () => filledIdentity(),
     enabled: () => true,
+    independentJudgment: () => true,
   })
-  await new Promise((resolve) => setTimeout(resolve, 0))
-
-  // 关键：assemble 必须**正常返回**（它的 provider 调用没有 try/catch，抛出去就是 pre-step 失败）。
-  const assembly = await ctx.systemPrompt.assemble({ agent: mainAgent, scope: mainAgent })
-  assert.doesNotMatch(seenText(assembly), /人格底色/)
-  assert.equal(assembly.sections.find((section) => section.name === PERSONA_SECTION_NAME)?.text, '')
-
-  dispose()
-  await ctx.fiber.dispose()
-})
-
-test('⛔ 真机事故回归：注入**不声明 agents 依赖** —— 没有 agents 服务时也照常注册并注入', async () => {
-  // 2026-09-23 真机：`ctx.inject(['agents','systemPrompt'], …)` 把 agents 声明成本插件 fiber 的依赖，
-  // 会让组合失活 —— 每个会话都创建失败：
-  //   `cannot get required service "agents" in inactive context`
-  // 这条测试钉住修复：**只声明 systemPrompt**，agents 用不声明依赖的只读查找（读不到就安全退化）。
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-  // 刻意**不提供** agents 服务：老实现下 inject 回调根本不会跑（一段都不注册）。
-  assert.equal(ctx.get('agents'), undefined)
-
-  const mainAgent = { id: 'main' }
-  const dispose = installPersonaInjection(ctx, createLog(ctx, 'test'), {
-    read: () => filledPersona(),
-    enabled: () => true,
-  })
-  await new Promise((resolve) => setTimeout(resolve, 0))
-
-  const assembly = await ctx.systemPrompt.assemble({ agent: mainAgent, scope: mainAgent })
-  const text = seenText(assembly)
-  assert.match(text, /对TA的称呼：先生/, '没有 agents 服务也必须照常注入（不再依赖它）')
-
-  dispose()
-  await ctx.fiber.dispose()
-})
-
-test('真机事故回归：子代理判定优先看 agent 上的归属标记（前瞻），注册表读不到时不抛', async () => {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-
-  // 带归属标记的主体：即使读得到注册表，也必须判定为"非主 Agent"。
-  const ownedAgent = { id: 'child', parentAgent: { id: 'parent' } }
-  ctx.provide('agents', { roots: () => [ownedAgent], list: () => [ownedAgent] })
-
-  const dispose = installPersonaInjection(ctx, createLog(ctx, 'test'), {
-    read: () => filledPersona(),
-    enabled: () => true,
-  })
-  await new Promise((resolve) => setTimeout(resolve, 0))
-
-  const assembly = await ctx.systemPrompt.assemble({ agent: ownedAgent, scope: ownedAgent })
-  assert.doesNotMatch(seenText(assembly), /人格底色/)
-
-  dispose()
-  await ctx.fiber.dispose()
-})
-
-/* ---------------------------------------------------------------------------
- * 2026-09-23 数据模型调整后的注入表现
- * ------------------------------------------------------------------------- */
-
-test('渲染：新增的核心字段「主语言」以核心字段身份出现（不带「（自定义）」标记）', () => {
-  const persona = filledPersona()
-  persona.identityCard.fields.push({ key: '主语言', value: '中文', custom: false })
-
-  const text = renderPersonaPrompt(persona, { enabled: true })
-
-  assert.match(text, /- 主语言：中文/)
-  assert.doesNotMatch(text, /主语言（自定义）/, '核心字段不该被当成自定义字段')
-})
-
-test('渲染：非原生小节（如「情绪」）照样进提示词；旧标题「当前状态」不出现在渲染里', () => {
-  const persona = filledPersona()
-  // 0.1.14：默认文档只有 4 个原生小节 —— 「情绪」现在是**自定义项**，夹具显式加上；
-  // 它进提示词的待遇与以前完全相同（"其余都一样待遇"）。
-  withSection(persona, '情绪', ['今天有点累，回复简短些'])
-
-  const text = renderPersonaPrompt(persona, { enabled: true })
-
-  assert.match(text, /- 情绪：今天有点累，回复简短些/)
-  assert.doesNotMatch(text, /当前状态/)
-})
-
-/* ---------------------------------------------------------------------------
- * 独立判断底层指令（用户 2026-09-23 定）：硬编码、不显示、不被覆盖、可开关
- * ------------------------------------------------------------------------- */
-
-// ───────────── 独立判断：2026-11-15 起是独立段（order 25），不再拼在人格段里 ─────────────
-
-/** 造一个假的人格源 + 运行时，只测"该不该注入、注入什么"。 */
-const judgmentOf = ({ sealed = true, enabled = true, flag = true, main = true } = {}) => {
-  const doc = filledPersona()
-  doc.identityCard.sealedAt = sealed ? '2026-09-23T00:00:00.000Z' : ''
-  return renderJudgmentText(
-    { agent: { id: 'main' } },
-    {
-      source: { read: () => doc, enabled: () => enabled, independentJudgment: () => flag },
-      isMainAgent: () => main,
-      probe: () => {},
-      log: { info() {}, warn() {}, error() {}, debug() {} },
-    },
-  )
-}
-
-test('独立判断：标题是「## 保持你的独立」，且只在**底色封存之后**注入', () => {
-  assert.match(judgmentOf({ sealed: true }), /^## 保持你的独立/)
-  assert.equal(judgmentOf({ sealed: false }), '', '未封存时注入会让模型拿它拒绝对方刚设定的设定')
-})
-
-test('独立判断：开关关掉、或装配主体不是主 Agent 时不注入', () => {
-  assert.equal(judgmentOf({ flag: false }), '')
-  assert.equal(judgmentOf({ main: false }), '')
-  assert.equal(judgmentOf({ enabled: false }), '')
-})
-
-test('独立判断：正文仍是 2026-10-06 定稿版（不是空标题、也不是旧措辞）', () => {
-  const text = judgmentOf()
-  assert.ok(text.length > 150, '正文要有实质内容（定稿版约 160 字）')
-  assert.doesNotMatch(text, /不覆盖当前对话里的明确要求/, '无作用域的旧退让条款不得回来')
-})
-
-test('独立判断：开关在设置命名空间里可见且有默认值（工作台只露开关，不显示正文）', () => {
-  assert.equal(Config({}).independentJudgment, true)
-  assert.equal(Config({ independentJudgment: false }).independentJudgment, false)
-})
-
-test('独立判断：配置键就是 independentJudgment（2026-10-06 改名，旧键 antiSycophancy 不再读）', () => {
-  // 键名是**对外契约**（设置界面/API/用户配置文件都按它写），改名是一次有意的破坏性变更：
-  // 钉住新键生效、旧键不再被 schema 接受，免得以后有人"顺手"把旧键加回来做兼容而没人知道。
-  assert.equal(Config({ independentJudgment: false }).independentJudgment, false)
-  assert.equal('antiSycophancy' in Config({}), false, '旧键不该留在生效配置里')
-  assert.equal(Config({ antiSycophancy: false }).independentJudgment, true, '旧键不再影响开关（回落到默认开）')
-})
-
-test('init 工具描述划清底色与信息（真机：AI 曾把称呼写进底色）', () => {
-  // 真机反馈（2026-09-24）：首次初始化时 AI 把"称呼"写进底色自定义字段。
-  // 根因是工具描述只说了"引导用户描述他希望这个 AI 是什么样的人"，没划清两个层。
-  assert.match(INIT_DESCRIPTION, /底色只放/)
-  assert.match(INIT_DESCRIPTION, /不属于\*\*底色|不属于/, '必须明说哪些信息不属于底色')
-  assert.match(INIT_DESCRIPTION, /对TA的称呼/, '称呼的归属必须点名')
-  assert.match(INIT_DESCRIPTION, /humanity_persona_update/, '要给出正确的落点（信息工具）')
-  // 核心字段名从常量派生：增减核心字段时这段描述不会漏。
-  for (const key of CORE_IDENTITY_KEYS) assert.ok(INIT_DESCRIPTION.includes(key), `描述里缺少核心字段「${key}」`)
-})
-
-test('引导语让她把两层都写：谁是 init、你们之间是 update（2026-11-29 定）', () => {
-  assert.match(INIT_TEXT, /humanity_persona_init/, '写自己用 init')
-  assert.match(INIT_TEXT, /humanity_persona_update/, '写对方的事用 update')
-  assert.match(INIT_TEXT, /怎么称呼他/, '点明那几项属于对方的事')
-  assert.match(INIT_TEXT, /两层别混/, '两层分工要明说')
-})
-
-test('平台限制（已接受）：极简模式的 complete section 会吞掉我们注入的段', async () => {
-  // 真机：极简模式（preset 的 persona section 带 complete: true）下，人格与记忆的注入**整段消失**。
-  // 根因在 DSH 的装配：存在 complete section 时 `sections: [completeSection]` —— 其余 section 全被替换掉。
-  // 我们试过改走 `context` 绕开，但那会把注入降到 user role（模型遵从度更低），
-  // 因此**标准模式坚持用 section、极简模式不注入**，并在此把这条平台行为钉住。
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-  ctx.systemPrompt.section({ name: 'minimal:persona', order: 0, text: '极简模式的人格', complete: true })
-  ctx.systemPrompt.section({ name: 'humanity:persona', order: 10, text: '人格内容' })
-  ctx.systemPrompt.section({ name: 'humanity:memory', order: 20, text: '记忆内容' })
-  await new Promise((resolve) => setTimeout(resolve, 0))
-
-  const assembly = await ctx.systemPrompt.assemble()
-  assert.deepEqual(
-    assembly.sections.map((section) => section.name),
-    ['minimal:persona'],
-    'complete section 会把其它 sections 全部替换掉（这正是"极简模式不注入"的机制）',
-  )
-
-  await ctx.fiber.dispose()
-})
-
-test('兼容性探测：complete section 在场时判定为"注入被丢弃"，正常时判定为正常', async () => {
-  const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
-
-  // 正常组合：注册自己的段 → 探测看得到它。
-  const normal = createCompatState()
-  ctx.inject(['systemPrompt'], (s) => {
-    s.systemPrompt.section({ name: 'humanity:persona', order: 10, text: '人格' })
-  })
-  await new Promise((resolve) => setTimeout(resolve, 0))
-  await probeInjectionSurvived(ctx.systemPrompt, 'humanity:persona', normal)
-  assert.deepEqual(normal, { blocked: false, probed: true })
-
-  // 极简模式：多一个 complete section ⇒ 自己的段被替换掉。
-  const blocked = createCompatState()
-  ctx.systemPrompt.section({ name: 'minimal:persona', order: 0, text: '极简', complete: true })
-  await probeInjectionSurvived(ctx.systemPrompt, 'humanity:persona', blocked)
-  assert.deepEqual(blocked, { blocked: true, probed: true })
-
-  await ctx.fiber.dispose()
-})
-
-test('初始化后注入操作约定段：只讲人格自己的用法，不教记忆（2026-11-22 拆开）', () => {
-  const text = renderPersonaPrompt(filledPersona(), { enabled: true })
-  assert.equal(text.includes(MUTABLE_OPS_GUIDE), true, '已初始化的人格注入必须带操作约定段')
-  assert.equal(text.includes('humanity_persona_update'), true)
-  assert.equal(text.includes('humanity_remember'), false, '记忆的用法归记忆自己，系统提示词里不再出现')
-
-  // 未初始化时只有引导语（引导语自己讲清了分层），不叠操作约定段。
-  const uninit = renderPersonaPrompt({ ...filledPersona(), identityCard: { ...filledPersona().identityCard, initializedAt: '' } }, { enabled: true, now: FIXED_NOW })
-  assert.equal(uninit, INIT_TEXT)
+  const main = harness.main
+  try {
+    const assembly = await harness.ctx.systemPrompt.assemble({ agent: main, scope: main })
+    const names = assembly.sections.map((section) => section.name)
+    assert.equal(names.includes('humanity:judgment'), false, '独立段已经并进人格段，不该再有第二个 section')
+    const persona = assembly.sections.find((section) => section.name === PERSONA_SECTION_NAME)
+    assert.match(
+      persona.text,
+      /## 你是小安[\s\S]*## 保持你的独立[\s\S]*## 面前的人是谁/,
+      '顺序：她 → 独立 → 他',
+    )
+  } finally {
+    await harness.dispose()
+  }
 })

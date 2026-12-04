@@ -13,7 +13,7 @@
  * 按动作命名，页面换版式时这张表不用动。
  *
  * 沉浸模式的白名单来自对方 2026-11-29 的裁定：时区、房间、醒来次数、记忆条数、独立判断
- * —— 都是"无关紧要、改了也不会伤到她"的那一类；另加**模式本身**，否则切进沉浸就出不来。
+ * —— 都是"无关紧要、改了也不会伤到TA"的那一类；另加**模式本身**，否则切进沉浸就出不来。
  * @module deepseek-harness-humanity/client/mode
  */
 import type { WorkbenchMode } from '../host/config.js'
@@ -26,10 +26,10 @@ export const MODES: readonly WorkbenchMode[] = ['immersive', 'standard', 'lab']
 
 /** 一个模式允许的动作集合。 */
 export interface ModePolicy {
-  /** 改人格底色（她是谁：姓名 / 性别 / 人格偏好 / 主语言 与自定义字段）。 */
+  /** 改灵魂卡（TA是谁：底色字段、说话风格与行为边界、性格理由）。 */
+  soulEdit: boolean
+  /** 改身份卡（面前的人是谁：名字 / 性别 / 生日、三个小节、词条）。 */
   identityEdit: boolean
-  /** 改信息（怎么和她相处：称呼 / 说话风格 / 行为边界 / 关系 与自定义小节）。 */
-  mutableEdit: boolean
   /** 点「封存」。 */
   seal: boolean
   /** 改性格轴的**理由**。 */
@@ -40,11 +40,11 @@ export interface ModePolicy {
   characterValue: boolean
   /** 删掉一条记忆。 */
   memoryDelete: boolean
-  /** 越过隐私门槛看一条她不想说的记忆。 */
+  /** 越过隐私门槛看一条TA不想说的记忆。 */
   memoryReveal: boolean
   /** 翻开某天的日记（不可逆）。 */
   diaryOpen: boolean
-  /** 从她"自己整理"的候选队列里丢掉一条。 */
+  /** 从TA"自己整理"的候选队列里丢掉一条。 */
   growDrop: boolean
   /** 直接写"算出来的中间值"（情绪强度 / 敏感 / 关系温度 / 精力 / 记忆强度）。 */
   stateValues: boolean
@@ -52,13 +52,12 @@ export interface ModePolicy {
   moduleSwitch: boolean
   /** 改时区（自动跟随 / 固定）。 */
   timeZone: boolean
-  /** 改她的房间位置。 */
+  /** 改TA的房间位置。 */
   room: boolean
   /** 改一天最多醒几次。 */
   wakes: boolean
   /** 改每轮记忆带进对话几条。 */
   memoryInject: boolean
-  /** 拨独立判断开关。 */
   /** 改其余高级项（历史保留天数、记忆衰减、醒来间隔）。 */
   advanced: boolean
   /** 切换模式本身。**任何模式下都必须可写**：全锁的话切进去就出不来。 */
@@ -68,8 +67,8 @@ export interface ModePolicy {
 /** 把没写的动作补成"不可改"，只把要放开的写出来。 */
 function policy(open: Partial<ModePolicy>): ModePolicy {
   const closed: ModePolicy = {
+    soulEdit: false,
     identityEdit: false,
-    mutableEdit: false,
     seal: false,
     characterReason: false,
     characterRange: false,
@@ -101,8 +100,8 @@ const POLICIES: Readonly<Record<WorkbenchMode, ModePolicy>> = {
   }),
   /** 标准：与 0.9.x 的可编辑范围一致（性格只能改理由，记忆能删能看，日记能翻）。 */
   standard: policy({
+    soulEdit: true,
     identityEdit: true,
-    mutableEdit: true,
     seal: true,
     characterReason: true,
     memoryDelete: true,
@@ -118,8 +117,8 @@ const POLICIES: Readonly<Record<WorkbenchMode, ModePolicy>> = {
   }),
   /** 实验：在标准之上，连算出来的中间值也能直接写。 */
   lab: policy({
+    soulEdit: true,
     identityEdit: true,
-    mutableEdit: true,
     seal: true,
     characterReason: true,
     characterRange: true,

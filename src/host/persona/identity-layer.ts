@@ -37,8 +37,8 @@ const PERSONA_PREFIX_SECTION = 'deployment:persona-prefix'
  *
  * ⚠️ 必须与前缀一起摘除（2026-11-26 真机）：它的模板里用了 `{{cwd}}`，而这一版 DSH 装配提示词时
  * 只注册了 `provider` / `model` —— 留给它，**每一轮**都会在渲染时抛
- * `unknown prompt variable "{{cwd}}"`，整轮失败（她一句话都说不出，投递也就永远收不到）。
- * 摘掉之后她对工作目录的认知仍来自注入的 `cwd` 事实与我们自己的内容。
+ * `unknown prompt variable "{{cwd}}"`，整轮失败（TA一句话都说不出，投递也就永远收不到）。
+ * 摘掉之后TA对工作目录的认知仍来自注入的 `cwd` 事实与我们自己的内容。
  */
 const PERSONA_SUFFIX_SECTION = 'deployment:persona-suffix'
 

@@ -9,8 +9,8 @@
  *
  * ### 六栏，每栏标题自带开关
  *
- * 全局 / 人格 / 身份 / 情绪 / 记忆 / 自主。开关打开 = 启用该功能并展开可设置项；关掉只留标题。
- * 全局和身份没有开关：模式和时区关不掉，身份栏先占位（内容以后再加）。
+ * 全局 / 人格 / 情绪 / 记忆 / 自主。开关打开 = 启用该功能并展开可设置项；关掉只留标题。
+ * 全局没有开关：模式和时区关不掉。身份没有单独的设置 —— 它的内容在工作台的「身份卡」页里。
  *
  * 模式（沉浸/标准/实验）仍然只管**内容编辑**那块 —— 参数在这里永远按模式的白名单放行或禁用。
  * @module deepseek-harness-humanity/client/pages/Settings
@@ -24,20 +24,17 @@ import type { WorkbenchMode } from '../../host/config.js'
 import { InfoHint } from '../InfoHint.js'
 import { NS } from '../locales.js'
 import { MODES, modeHintKey, modeLabelKey, policyOf, type ModePolicy } from '../mode.js'
-import type { PersonaWorkbenchController } from '../persona-controller.js'
-import type { PersonaWorkbenchState } from '../persona-document.js'
 import type { SettingsWorkbenchController } from '../settings-controller.js'
+import { TimeZonePicker } from '../TimeZonePicker.js'
 import { headingWithHint, hint, panel, panelTitle, subtitle, titleRow, type as typography } from '../styles.js'
 
 /** 设置页属性。 */
 export interface SettingsPageProps extends PropsLocale<typeof NS> {
   controller: SettingsWorkbenchController
-  /** 人格控制器：只为"独立判断"那一个开关（它存在人格文档里，不在套件配置里）。 */
-  persona?: PersonaWorkbenchController
   /** 当前模式允许的动作；缺省（测试直接渲染）时按最保守的只读处理。 */
   policy?: ModePolicy
   /** 时间基准的真相（从自主那一份投影里读；不传就只显示偏好，不编时区名）。 */
-  timeBase?: { effective: string; source: string; learnedAt: string }
+  timeBase?: { effective: string; source: string }
 }
 
 /**
@@ -73,21 +70,17 @@ const layerHead: CSSProperties = {
   paddingBottom: 12,
 }
 
-/** 空栏的说明（身份栏现在就是这个状态）。 */
+/** 空栏的说明（关掉某个模块时只留标题与一句说明）。 */
 const layerEmpty: CSSProperties = {
   ...typography.empty,
   margin: '8px 0 0',
 }
 
-/** 没有人格控制器时的空订阅/空快照（`useSyncExternalStore` 不接受 undefined）。 */
-const EMPTY_SUBSCRIBE = (): (() => void) => () => {}
-const EMPTY_SNAPSHOT = (): undefined => undefined
-
 /**
  * 一栏：标题 + 开关，开关决定这一栏的项露不露出来。
  *
  * 关掉之后**只留标题**：关了就是不用，不用就没什么可调（用户 2026-11-30 的规矩）。
- * 全局与身份两栏没有开关（`switchable === false`），它们永远展开。
+ * 全局那一栏没有开关（`switchable === false`），它永远展开。
  * @param props - 标题、说明、开关状态与这一栏的内容。
  */
 function Layer({
@@ -261,9 +254,7 @@ function TextRow({
 
 /** 时区来源 → 文案键（写成显式映射：`t` 的键是字面量集合，拼字符串过不了类型检查）。 */
 const SOURCE_KEYS = {
-  auto: 'settings.time.source.auto',
-  manual: 'settings.time.source.manual',
-  env: 'settings.time.source.env',
+  chosen: 'settings.time.source.chosen',
   default: 'settings.time.source.default',
 } as const
 
@@ -274,26 +265,14 @@ const SOURCE_KEYS = {
 export function SettingsPage({
   t,
   controller,
-  persona,
   policy = policyOf('immersive'),
   timeBase,
 }: SettingsPageProps) {
   const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot, controller.getSnapshot)
-  // 独立判断存在人格文档里（不在套件配置里），所以这里单独订阅人格那一份。
-  const personaState: PersonaWorkbenchState | undefined = useSyncExternalStore(
-    persona?.subscribe ?? EMPTY_SUBSCRIBE,
-    persona?.getSnapshot ?? EMPTY_SNAPSHOT,
-    persona?.getSnapshot ?? EMPTY_SNAPSHOT,
-  )
 
   useEffect(() => {
     void controller.load()
   }, [controller])
-
-  useEffect(() => {
-    if (persona === undefined) return
-    void persona.load()
-  }, [persona])
 
   const config = state.config
   const editable = state.writable && !state.saving
@@ -307,9 +286,6 @@ export function SettingsPage({
   if (config === undefined) return <p style={subtitle}>{t('settings.loading')}</p>
 
   const mode: WorkbenchMode = config.workbenchMode ?? 'standard'
-  /** 独立判断此刻是开还是关（读不到就当没开：宁可少说一句，也不编一个状态）。 */
-  const independent = personaState?.independentJudgment ?? false
-  const independentReady = personaState?.status === 'ready'
 
   return (
     <>
@@ -339,31 +315,22 @@ export function SettingsPage({
           </div>
         </div>
         <p style={{ ...rowHint, marginTop: 4 }}>{t(modeHintKey(mode))}</p>
-        <SwitchRow
-          label={t('settings.time.auto')}
-          hintText={t('settings.time.autoHint')}
-          checked={config.timeZone.auto}
-          disabled={!policy.timeZone || !editable}
-          onChange={(next) => void controller.patch({ timeZone: { auto: next } })}
-        />
         <div style={row}>
           <div style={rowText}>
             <span style={headingWithHint}>
-              {t('settings.time.fixed')}
-              <InfoHint label={t('settings.time.fixedHint')} />
+              {t('settings.time.zone')}
+              <InfoHint label={t('settings.time.zoneHint')} />
             </span>
           </div>
-          <Input
-            style={{ width: 200 }}
-            defaultValue={config.timeZone.fixed}
-            placeholder={t('settings.time.fixedPlaceholder')}
-            // 自动跟随开着时这一项不生效：仍显示，但禁用（灰着的输入框比隐藏更能说明"有这么一项"）。
-            disabled={!policy.timeZone || !editable || config.timeZone.auto}
-            aria-label={t('settings.time.fixed')}
-            onKeyDown={(event) => {
-              if (event.key !== 'Enter') return
-              void controller.patch({ timeZone: { fixed: (event.target as HTMLInputElement).value.trim() } })
-            }}
+          <TimeZonePicker
+            value={config.timeZone}
+            disabled={!policy.timeZone || !editable}
+            label={t('settings.time.zone')}
+            placeholder={t('settings.time.pick')}
+            searchPlaceholder={t('settings.time.search')}
+            emptyText={t('settings.time.empty')}
+            clearText={t('settings.time.clear')}
+            onChange={(zone) => void controller.patch({ timeZone: zone })}
           />
         </div>
         <div style={row}>
@@ -399,11 +366,20 @@ export function SettingsPage({
         <SwitchRow
           label={t('persona.independentJudgment')}
           hintText={t('persona.independentJudgmentHint')}
-          checked={independent}
-          disabled={persona === undefined || !independentReady || !editable}
-          onChange={(next) => void persona?.setIndependentJudgment(next)}
+          // 独立判断在顶层配置里（`humanity` 的 `independentJudgment`），套件控制器一次就读到它了，
+          // 不必再借人格那一份数据；改它也走同一条补丁写入（只动这一项，不碰别的覆盖）。
+          checked={config.independentJudgment}
+          disabled={!editable}
+          onChange={(next) => void controller.patch({ independentJudgment: next })}
         />
-        <NumberRow
+        <SwitchRow
+          label={t('persona.deAi')}
+          hintText={t('persona.deAiHint')}
+          // 去 AI 味在顶层配置里（`humanity` 的 `deAi`），和独立判断一样：只动这一项，不碰别的覆盖。
+          checked={config.deAi}
+          disabled={!editable}
+          onChange={(next) => void controller.patch({ deAi: next })}
+        />        <NumberRow
           label={t('settings.persona.retention')}
           hintText={t('settings.persona.retentionHint')}
           value={config.modules.persona.historyRetentionDays}
@@ -413,11 +389,6 @@ export function SettingsPage({
           unit={t('settings.unit.days')}
           onCommit={(next) => void controller.patch({ modules: { persona: { historyRetentionDays: next } } })}
         />
-      </Layer>
-
-      {/* ③ 身份：先占位（用户 2026-11-30：身份相关的以后再加）。没有开关。 */}
-      <Layer title={t('settings.identity.title')} switchable={false} enabled>
-        <p style={layerEmpty}>{t('settings.identity.empty')}</p>
       </Layer>
 
       {/* ④ 情绪 */}

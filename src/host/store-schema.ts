@@ -14,7 +14,7 @@ import type { DocumentStore } from './documents.js'
 
 export type { DomainFacility, DomainSpec }
 
-/** 领域名。它写进存储、也出现在日志里，改名等于旧数据找不到（与 PERSONA_NAMESPACE 同一类风险）。 */
+/** 领域名。它写进存储、也出现在日志里，改名等于旧数据找不到（与卡片命名空间同一类风险）。 */
 export const DOMAIN_NAME = 'humanity'
 
 /**
@@ -50,7 +50,7 @@ export const DOMAIN_VERSION = 1
  * 3 → 4：新增自进化四表（旧引擎的 run / proposal / cursor / state）；
  * 4 → 5：新增文档表 `documents`（0.1.7 起 settings 不再承载任意文档，人格文档与开关覆盖改由我们自己落盘）；
  * 5 → 6：新增情绪表 `emotion_state`（全局一份，键固定 `current`）；
- * 6 → 7：**移除自进化四表**（2026-11-23 拆除旧引擎：她自己的时间换成了另一套机制，
+ * 6 → 7：**移除自进化四表**（2026-11-23 拆除旧引擎：TA自己的时间换成了另一套机制，
  *        占用的是文档表里的一份状态）。旧文件里那四张表的记录会随下一次写入消失 ——
  *        这是有意的：旧引擎的提案与运行记录已经没有读者。
  *
@@ -108,7 +108,7 @@ export const PersonaHistorySchema = z.object({
   at: z.string(),
   /** 谁触发的这次取代。 */
   source: z.enum(['user', 'agent']),
-  /** 文档内的位置，例如 `identityCard.fields.姓名`、`mutableLayer.sections.说话风格`。 */
+  /** 文档内的位置，例如 `foundation.fields.姓名`、`sections.说话风格`。 */
   path: z.string(),
   /** 被取代的旧内容原文。 */
   previous: z.string(),

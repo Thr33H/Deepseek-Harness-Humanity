@@ -101,10 +101,13 @@ test('自检④：宿主必须在存储就绪时真的通知每个模块', async
 
 test('自检⑤：人格工具的可见性必须等"数据真的可读"，不能只看 attached', async () => {
   const source = await readFile(path.join(HOST, 'persona', 'tools.ts'), 'utf8')
+  // 两张卡各有一个 `ready`（= 接上 且 存储就绪）。工具注册判据读的是**灵魂卡**：
+  // 封存标记住在它上面，"已出生就下线 init"这件事也是它决定的。
   assert.match(
     source,
-    /persona\.ready === false/,
+    /stores\.soul\.ready === false/,
     '工具注册必须等 `ready`（= 接上 且 存储就绪），否则会按默认文档注册 —— ' +
-      '真机表现：封存了却还给她 humanity_persona_init',
+      '真机表现：封存了却还给她 humanity_init',
   )
+  assert.match(source, /INIT_TOOL/, '出生前只注册 init 的判定也要在同一处（封存标记来自灵魂卡）')
 })

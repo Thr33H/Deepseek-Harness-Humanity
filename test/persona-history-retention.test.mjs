@@ -28,7 +28,7 @@ const NOW = new Date('2026-10-09T12:00:00.000Z')
 const ago = (days) => new Date(NOW.getTime() - days * DAY).toISOString()
 
 /** 一条历史记录（形状与 `PersonaHistorySchema` 一致）。 */
-const historyRow = (at, path = 'mutableLayer.sections.经验教训', previous = '别在深夜做决定') => ({
+const historyRow = (at, path = 'content.sections.经验教训', previous = '别在深夜做决定') => ({
   at,
   source: 'user',
   path,
@@ -110,10 +110,10 @@ test('historyCutoff：30 天 ⇒ 截止时刻是"现在 − 30 天"；<=0 / 非�
 test('pruneHistory（真实领域句柄）：超期记录被删、未到期保留、**其它表一条不动**', async () => {
   const { store, rows, size } = await bootDomain({
     [HISTORY_TABLE]: [
-      [`${ago(40)}#a`, historyRow(ago(40), 'mutableLayer.sections.经验教训', '四十天前的教训')],
-      [`${ago(31)}#b`, historyRow(ago(31), 'mutableLayer.sections.经验教训', '三十一天前的教训')],
-      [`${ago(30)}#c`, historyRow(ago(30), 'mutableLayer.sections.经验教训', '整三十天（边界）')],
-      [`${ago(1)}#d`, historyRow(ago(1), 'mutableLayer.sections.经验教训', '昨天的教训')],
+      [`${ago(40)}#a`, historyRow(ago(40), 'content.sections.经验教训', '四十天前的教训')],
+      [`${ago(31)}#b`, historyRow(ago(31), 'content.sections.经验教训', '三十一天前的教训')],
+      [`${ago(30)}#c`, historyRow(ago(30), 'content.sections.经验教训', '整三十天（边界）')],
+      [`${ago(1)}#d`, historyRow(ago(1), 'content.sections.经验教训', '昨天的教训')],
     ],
     // 这三张表是"绝不能被连带清掉"的对照组。
     [MEMORY_TABLE]: [['fp1', { text: '一条记忆' }], ['fp2', { text: '另一条记忆' }]],
@@ -162,8 +162,8 @@ test('pruneHistory：能力缺失的句柄（无 entries/delete）⇒ 返回 0�
 test('pruneHistoryByRetention：30 天清掉 40 天前的、**留下** 3 天前的（阴性对照）', async () => {
   const { store, rows } = await bootDomain({
     [HISTORY_TABLE]: [
-      [`${ago(40)}#old`, historyRow(ago(40), 'mutableLayer.sections.经验教训', '早该清的')],
-      [`${ago(3)}#new`, historyRow(ago(3), 'mutableLayer.sections.经验教训', '刚删的，要留着')],
+      [`${ago(40)}#old`, historyRow(ago(40), 'content.sections.经验教训', '早该清的')],
+      [`${ago(3)}#new`, historyRow(ago(3), 'content.sections.经验教训', '刚删的，要留着')],
     ],
   })
 
@@ -176,8 +176,8 @@ test('pruneHistoryByRetention：30 天清掉 40 天前的、**留下** 3 天前�
 test('pruneHistoryByRetention：保留期 0（关闭清理）⇒ 一条都不删；保留期 60 天 ⇒ 同理不动', async () => {
   const seed = {
     [HISTORY_TABLE]: [
-      [`${ago(40)}#a`, historyRow(ago(40), 'mutableLayer.sections.经验教训', '四十天前')],
-      [`${ago(90)}#b`, historyRow(ago(90), 'mutableLayer.sections.经验教训', '九十天前')],
+      [`${ago(40)}#a`, historyRow(ago(40), 'content.sections.经验教训', '四十天前')],
+      [`${ago(90)}#b`, historyRow(ago(90), 'content.sections.经验教训', '九十天前')],
     ],
   }
   const off = await bootDomain(seed)

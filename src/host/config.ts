@@ -34,9 +34,9 @@ export interface MemorySettings {
   decay: boolean
 }
 
-/** 自进化：她自己的时间（醒着 / 睡觉 / 睡前收账）。 */
+/** 自进化：TA自己的时间（醒着 / 睡觉 / 睡前收账）。 */
 export interface EvolutionSettings {
-  /** 自进化模块总开关。关掉 = 她不醒来、不写日记，已有日记与记忆一律保留。 */
+  /** 自进化模块总开关。关掉 = TA不醒来、不写日记，已有日记与记忆一律保留。 */
   enabled: boolean
   /**
    * 一天最多醒几次。**这是上限，不是配额**：累了就少醒，绝不会为了凑数而醒来。
@@ -48,14 +48,14 @@ export interface EvolutionSettings {
   /** 两次醒来之间的最长间隔（分钟）；实际值在这条线和 `minGapMinutes` 之间随机取。 */
   maxGapMinutes: number
   /**
-   * 她的房间放在哪（她自己的那块地方，日记副本、材料、待办都在里面）。
+   * TA的房间放在哪（TA自己的那块地方，日记副本、材料、待办都在里面）。
    *
    * 三种填法，按同一个规则理解：
    * - 空串 = 还在老位置 `$DSH_HOME/humanity/room`（不搬家，不建工作区）；
    * - 不带斜杠的名字 = `$DSH_HOME/humanity/rooms/<名字>`；
    * - 以 `/` 开头（或 Windows 盘符）的绝对路径 = 就用这一条。
    *
-   * 填了就会把这个目录登记成 DSH 的工作区，并把她的会话挂进去（侧栏里能看见）。
+   * 填了就会把这个目录登记成 DSH 的工作区，并把TA的会话挂进去（侧栏里能看见）。
    * 改这一项等于搬家：旧会话留在原处，新会话在新目录里开。
    */
   room: string
@@ -79,24 +79,35 @@ export interface HumanityConfig {
    */
   independentJudgment: boolean
   /**
-   * 时间基准（2026-11-23 从自进化调度里搬出来）。
+   * 去 AI 味（对方 2026-12-03 定：**一个开关**，打开就启用）。
    *
-   * 为什么独立成一项：它是**整套共用的事实**（情绪算清晨、记忆算"昨天"、日记算"今天"、
-   * 她的作息），不属于任何一个模块。原来挤在 `modules.evolution.schedule` 下面，把"自进化"
-   * 和"现在几点"绑成了一件事。
+   * 它只加一段"怎么写字才算人话"的纪律，不碰人格内容：不解释自己、不替对方说话、
+   * 不把情绪写成标签、不列清单/总结/升华、句式要有变化、不重复上一条。
+   *
+   * 为什么放在这里而不是人格卡里：这两件事的归属不同 —— 人格卡写"TA是谁"（用户的内容），
+   * 去 AI 味是"这套系统怎么把话说出来"的机制，对所有 AI、所有人格都成立，用户不该为它写卡。
+   * 默认开；关掉后提示词里不再有这一段。
    */
-  timeZone: {
-    /** 自动跟随浏览器（默认开）。 */
-    auto: boolean
-    /** IANA 时区名；只在 `auto` 关掉时生效。空串 = 跟随系统时区。 */
-    fixed: string
-  }
+  deAi: boolean
   /**
-   * 她的出生日期（`YYYY-MM-DD`；空串 = 按人格封存那一刻算）。
+   * 时区（IANA 名，例如 `Asia/Shanghai`）。**只有这一个来源**。
+   *
+   * 她在对话里改它、你在工作台改它，改的是同一个值；谁后改谁算（2026-12-04 对方定）。
+   *
+   * 空串 = 还没选。那时用进程出厂时区（容器里通常是 UTC）—— 那是"还没选"的临时状态，
+   * 不是第二个来源：一旦选过，就完全听选的，连容器环境里写死的 `TZ` 也不压它。
+   *
+   * 为什么不再有"自动跟随浏览器"：那条路只在**网页端发消息**时才学得到
+   * （消息里带 `source.clientTimeZone`），只走微信的部署永远学不到；
+   * 而且它会悄悄改掉刚选好的值。现在由她自己问、自己改（`humanity_set_time_zone`）。
+   */
+  timeZone: string
+  /**
+   * TA的出生日期（`YYYY-MM-DD`；空串 = 按人格封存那一刻算）。
    *
    * 为什么需要手动校准：年龄本来完全由 `sealedAt` 推出，但那个时间戳会跟着数据走 ——
-   * 迁移、重装、或者她的人格被重建过，`sealedAt` 就会变成新的一天，年龄跟着回零。
-   * 用户要的是"她到底多大了"，那是一个事实，不该被一次迁移改写。
+   * 迁移、重装、或者TA的人格被重建过，`sealedAt` 就会变成新的一天，年龄跟着回零。
+   * 用户要的是"TA到底多大了"，那是一个事实，不该被一次迁移改写。
    */
   birthday: string
   modules: {
@@ -114,9 +125,9 @@ export interface HumanityConfig {
     emotion: {
       enabled: boolean
     }
-    /** 记忆：她自己的经历账。 */
+    /** 记忆：TA自己的经历账。 */
     memory: MemorySettings
-    /** 自进化：她自己的时间。 */
+    /** 自进化：TA自己的时间。 */
     evolution: EvolutionSettings
   }
 }
@@ -140,16 +151,22 @@ export const Config: Schema<HumanityConfig> = Schema.object({
   independentJudgment: Schema.boolean()
     .default(true)
     .description('独立判断底层指令：以事实、逻辑和可验证证据为准，不迎合、不编造。关闭后 AI 可能更倾向于迎合对方。'),
-  timeZone: Schema.object({
-    auto: Schema.boolean()
-      .default(true)
-      .description('时区自动跟随浏览器：开=每次对话自动校准（推荐）；关=用下面填的固定时区'),
-    fixed: Schema.string().default('').description('固定时区（IANA 名，例如 Asia/Shanghai）；只在自动跟随关掉时生效'),
-  }),
+  deAi: Schema.boolean()
+    .default(true)
+    .description(
+      '去 AI 味：提示词里加一段"别写成 AI 的样子"的纪律（不解释自己、不替对方说话、不把情绪写成标签、'
+        + '不列清单/总结/升华、句式要有变化、不重复上一条）。只改写法，不碰人格内容。',
+    ),
+  timeZone: Schema.string()
+    .default('')
+    .description(
+      '时区（IANA 名，例如 Asia/Shanghai）。她在对话里也能改，改的是同一个值。'
+        + '空 = 还没选，暂用系统默认。',
+    ),
   birthday: Schema.string()
     .default('')
     .description(
-      '她的出生日期（YYYY-MM-DD）：空=按人格封存那一刻算；'
+      'TA的出生日期（YYYY-MM-DD）：空=按人格封存那一刻算；'
         + '迁移、重装、或者封存时间被重置之后，用这一项把年龄校准回真实的那一天。',
     ),
   modules: Schema.object({
@@ -180,7 +197,7 @@ export const Config: Schema<HumanityConfig> = Schema.object({
     evolution: Schema.object({
       enabled: Schema.boolean()
         .default(true)
-        .description('自进化模块：她自己的时间。关掉后她不醒来、不写日记，已有日记与记忆保留'),
+        .description('自进化模块：TA自己的时间。关掉后TA不醒来、不写日记，已有日记与记忆保留'),
       maxWakesPerDay: Schema.number()
         .default(8)
         .description('一天最多醒几次（上限，不是配额：累了就少醒；0 = 只能手动叫醒）'),
@@ -189,7 +206,7 @@ export const Config: Schema<HumanityConfig> = Schema.object({
       room: Schema.string()
         .default('')
         .description(
-          '她的房间放在哪：空=老位置（数据目录下 humanity/room）；'
+          'TA的房间放在哪：空=老位置（数据目录下 humanity/room）；'
             + '填名字=建在数据目录的 humanity/rooms/<名字>；填完整路径=就用那条路径。'
             + '填了会登记成工作区（侧栏可见）；改了等于搬家，旧会话留在原处。',
         ),

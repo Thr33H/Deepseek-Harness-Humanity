@@ -316,6 +316,8 @@ test('评估输入里带上了你的立场（否则评估器只能用通用道�
     boundaries: [],
     relation: ['他是我的老板'],
     address: ['老板'],
+    // 2026-12-01：身份卡多了「注意事项」这一格，立场快照的形状跟着补齐（不补会读到 undefined.length）。
+    notes: [],
     sections: [],
     custom: [],
   }
@@ -341,7 +343,7 @@ test('评估输入**不回读原因**：原因的措辞不能被当成"又来了
   await appraiseMessage(llm, { message: '在吗', state })
   const text = seen[0].text
   assert.equal(text.includes('又发来越界的亲密要求'), false, '原因不能进评估输入（会变成"又来了"的证据）')
-  assert.match(text, /对TA厌恶 40/, '但"哪种情绪、多强、冲谁"要在 —— 那是评估的起点')
+  assert.match(text, /对对方厌恶 40/, '但"哪种情绪、多强、冲谁"要在 —— 那是评估的起点')
 })
 
 test('评估输入可以带最近两轮前文（只读，标注清楚）', async () => {

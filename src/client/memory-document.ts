@@ -44,13 +44,13 @@ export interface MemoryStatsView {
   public: number
 }
 
-/** 上一次被她想起来的其中一条。 */
+/** 上一次被TA想起来的其中一条。 */
 export interface RecalledItemView {
   /** 正文；`withheld` 为真时是空串。 */
   what: string
   /** 相关度档位：`high` / `mid` / `low`。 */
   match: string
-  /** 她想起了这件事，但不想说。 */
+  /** TA想起了这件事，但不想说。 */
   withheld: boolean
 }
 
@@ -73,7 +73,7 @@ export interface MemoryDocument {
   request: { op: string; id: string }
   /** 上一次动作的结论（宿主写、只出现一次）。 */
   notice: string
-  /** 上一次回忆（"她为什么想起这条"）。 */
+  /** 上一次回忆（"TA为什么想起这条"）。 */
   lastRecall: RecallView
 }
 

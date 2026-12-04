@@ -24,7 +24,7 @@ export interface SettingsBridge {
   /**
    * 改配置（只写**覆盖层**，不冻结组合配置里的值）。
    *
-   * 写入走自有数据面（`POST /api/humanity/replace|update`）：工作台上的开关与「她的房间」
+   * 写入走自有数据面（`POST /api/humanity/replace|update`）：工作台上的开关与「TA的房间」
    * 都从这里落地。数据面缺席时**明确报错**，不静默吞掉。
    * @param patch - 深合并进覆盖层的补丁。
    */

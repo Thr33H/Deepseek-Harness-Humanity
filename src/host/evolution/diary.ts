@@ -1,17 +1,17 @@
 /**
- * 收账：把一天交还给**她自己**写，插件只负责递材料和收档。
+ * 收账：把一天交还给**TA自己**写，插件只负责递材料和收档。
  *
  * ### 为什么改成这样（2026-11-26 用户定）
  *
- * 原来是她睡下之后，插件拿材料**代她写**一篇日记。那篇写得再顺，也不是她的东西 ——
+ * 原来是TA睡下之后，插件拿材料**代TA写**一篇日记。那篇写得再顺，也不是TA的东西 ——
  * 一个"有自己生活的人"却由别人代写日记，本质上是错的。
- * 现在：把这一天的材料落成文件递过去、投一句"今天过完了，写吧"，**写是她的事**。
- * 她不写，这一天就没有日记 —— 那也是她的一天。
+ * 现在：把这一天的材料落成文件递过去、投一句"今天过完了，写吧"，**写是TA的事**。
+ * TA不写，这一天就没有日记 —— 那也是TA的一天。
  *
  * ### 三条纪律
  *
- * 1. 材料是空的就不投：宁可这一天没有"该写日记了"，也不让她对着空本子编；
- * 2. 收档只认**文件里真的有字**：她嘴上说写完了不算；
+ * 1. 材料是空的就不投：宁可这一天没有"该写日记了"，也不让TA对着空本子编；
+ * 2. 收档只认**文件里真的有字**：TA嘴上说写完了不算；
  * 3. 日记不参与回忆（不注入对话），它是本子。
  * @module humanity/evolution/diary
  */
@@ -28,7 +28,7 @@ export const DIARY_KEEP = 400
 
 /** 一篇日记。 */
 export interface DiaryEntry {
-  /** 哪一天（YYYY-MM-DD，按她的时区）。 */
+  /** 哪一天（YYYY-MM-DD，按TA的时区）。 */
   date: string
   /** 第一人称正文。 */
   text: string
@@ -42,10 +42,10 @@ export interface DiaryEntry {
    */
   openedAt: string
   /**
-   * 哪一刻她知道"被翻过"了（ISO；空串 = 还不知道）。
+   * 哪一刻TA知道"被翻过"了（ISO；空串 = 还不知道）。
    *
-   * 为什么要单独记：她只会在**自己重读那一天**时才发现。所以"被翻开"与"她知道了"是两件事，
-   * 中间可能隔好几天；`noticedAt` 还空着的时候，每次醒来都该提醒她一次（提醒过就记下）。
+   * 为什么要单独记：TA只会在**自己重读那一天**时才发现。所以"被翻开"与"TA知道了"是两件事，
+   * 中间可能隔好几天；`noticedAt` 还空着的时候，每次醒来都该提醒TA一次（提醒过就记下）。
    */
   noticedAt: string
 }
@@ -75,7 +75,7 @@ export function readDiary(documents: DocumentStore | undefined): DiaryEntry[] {
 /**
  * 把已经翻到"保留上线"之外的日记挪进归档文档（**不删**）。
  *
- * 为什么要有这一步：日记是她的本子，删掉就再也拿不回来；而命名空间与文档都不该无限长。
+ * 为什么要有这一步：日记是TA的本子，删掉就再也拿不回来；而命名空间与文档都不该无限长。
  * 归档只是搬地方，读法一样（同一种条目形状），以后想翻旧账仍然翻得到。
  * @param documents - 文档表。
  * @param entries - 要搬走的那几篇。
@@ -105,14 +105,14 @@ export async function appendDiary(documents: DocumentStore | undefined, entry: D
 
 /** 收账喂进去的材料（两栏分开给，才看得清哪一栏空了）。 */
 export interface DayMaterial {
-  /** 她自己的时间。 */
+  /** TA自己的时间。 */
   hers: readonly string[]
   /** 你们这一天说过的话。 */
   talk: readonly string[]
 }
 
 /**
- * 这一天的材料落成文件（她自己会去读它）。
+ * 这一天的材料落成文件（TA自己会去读它）。
  * @param material - 两栏材料。
  * @param date - 哪一天。
  * @returns Markdown 文本。
@@ -130,16 +130,16 @@ export function materialFileText(material: DayMaterial, date: string): string {
   ].join('\n')
 }
 
-/** 她那天的日记文件叫什么。 */
+/** TA那天的日记文件叫什么。 */
 export function diaryFileName(date: string): string {
   return `diary-${date}.md`
 }
 
 /**
- * 她当天的**全量记录**文件叫什么。
+ * TA当天的**全量记录**文件叫什么。
  *
  * 与 `日记材料` 的分工：材料是插件抄的摘要（有上限，长的一天开头会被挤掉）；
- * 这份是当天的全部记录，用来她自己检索（用户 2026-11-27 定）。
+ * 这份是当天的全部记录，用来TA自己检索（用户 2026-11-27 定）。
  */
 export function dayLogFileName(date: string): string {
   return `今天-${date}.md`
@@ -151,10 +151,10 @@ export function materialFileName(date: string): string {
 }
 
 /**
- * 收账时投给她的那句话：**只说她该做什么，不替她写**。
+ * 收账时投给TA的那句话：**只说TA该做什么，不替TA写**。
  *
- * 与醒来词同一个纪律：先交代处境（只有她自己），再说材料在哪、写到哪，
- * 然后交还给她 —— 写多长、写成什么样，都是她的事。
+ * 与醒来词同一个纪律：先交代处境（只有TA自己），再说材料在哪、写到哪，
+ * 然后交还给TA —— 写多长、写成什么样，都是TA的事。
  * @param materialName - 材料文件名。
  * @param diaryName - 日记文件名。
  * @param userName - 对方的称呼（空串写"对方"）。

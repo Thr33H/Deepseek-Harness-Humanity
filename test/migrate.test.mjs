@@ -43,11 +43,11 @@ function homeWith(fileName, content) {
 const LEGACY = [
   'humanity-persona:',
   '  schemaVersion: 1',
-  '  identityCard:',
+  '  foundation:',
   '    fields:',
   '      - key: 姓名',
   '        value: 小明',
-  '  mutableLayer:',
+  '  content:',
   '    sections:',
   '      说话风格: 极简',
   'humanity:',
@@ -64,8 +64,8 @@ test('往返：旧设置里的两个命名空间逐字进文档表，其他段�
     const result = await migrateLegacyDocuments(createDocumentStore(table), createLog(), dir)
 
     assert.deepEqual(result.imported, ['humanity-persona', 'humanity'])
-    assert.equal(table.get('humanity-persona').value.identityCard.fields[0].value, '小明')
-    assert.deepEqual(table.get('humanity-persona').value.mutableLayer.sections, { 说话风格: '极简' })
+    assert.equal(table.get('humanity-persona').value.foundation.fields[0].value, '小明')
+    assert.deepEqual(table.get('humanity-persona').value.content.sections, { 说话风格: '极简' })
     assert.deepEqual(table.get('humanity').value, { antiSycophancy: false })
     assert.equal(table.get('other-section'), undefined, '别的段落不归我们管')
   } finally {
@@ -80,7 +80,7 @@ test('幂等：第二次跑跳过已有内容，绝不覆盖（也绝不改源�
     const store = createDocumentStore(table)
     await migrateLegacyDocuments(store, createLog(), dir)
     // 用户在**新版本里**改过人格（模拟），再启动一次不能把它盖回旧值。
-    await store.write('humanity-persona', { schemaVersion: 9, identityCard: { fields: [] }, mutableLayer: { sections: {} } })
+    await store.write('humanity-persona', { schemaVersion: 9, foundation: { fields: [] }, content: { sections: {} } })
 
     const before = readFileSync(join(dir, 'settings.yaml.imported'), 'utf8')
     const second = await migrateLegacyDocuments(store, createLog(), dir)

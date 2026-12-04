@@ -5,7 +5,7 @@ import { PersonaBoundary } from './PersonaBoundary.js'
 import type { EmotionWorkbenchController } from './emotion-controller.js'
 import type { EvolutionWorkbenchController } from './evolution-controller.js'
 import type { MemoryWorkbenchController } from './memory-controller.js'
-import type { PersonaWorkbenchController } from './persona-controller.js'
+import type { IdentityWorkbenchController, SoulWorkbenchController } from './persona-controller.js'
 import type { SettingsWorkbenchController } from './settings-controller.js'
 import { Workbench } from './shell/Workbench.js'
 
@@ -49,7 +49,8 @@ function FallbackNote({ kind }: { kind: 'broken' | 'unwired' }) {
  * 1. **属性规范化**：`t` 不是函数就用键名兜底，不抛；
  * 2. **错误边界**：子树渲染抛错只影响我们这一块，不卸载整个 React 根；
  * 3. **控制器缺失**：渲染中性说明，而不是让 `undefined.xxx` 一路炸下去。
- * @param controller - 人格工作台控制器（由 `apply()` 在插件挂载时创建）。
+ * @param soul - 灵魂卡工作台控制器（她是谁）。
+ * @param identity - 身份卡工作台控制器（面前的人是谁）。
  * @param emotion - 情绪工作台控制器（只读观察窗）。
  * @param memory - 记忆工作台控制器。
  * @param evolution - 自主工作台控制器（她自己的时间）。
@@ -57,7 +58,8 @@ function FallbackNote({ kind }: { kind: 'broken' | 'unwired' }) {
  * @returns 可直接注册进 `main` 槽位的组件。
  */
 export function createWorkbenchSeat(
-  controller: PersonaWorkbenchController,
+  soul: SoulWorkbenchController,
+  identity: IdentityWorkbenchController,
   emotion: EmotionWorkbenchController,
   memory: MemoryWorkbenchController,
   evolution: EvolutionWorkbenchController,
@@ -65,7 +67,7 @@ export function createWorkbenchSeat(
 ) {
   return function WorkbenchSeat(props: SeatProps) {
     const t = (typeof props?.t === 'function' ? props.t : fallbackTranslate) as PropsLocale<typeof NS>['t']
-    const unwired = [controller, emotion, memory, evolution, settings].some(
+    const unwired = [soul, identity, emotion, memory, evolution, settings].some(
       (seat) => seat === undefined || seat === null,
     )
     return (
@@ -78,7 +80,8 @@ export function createWorkbenchSeat(
         ) : (
           <Workbench
             t={t}
-            persona={controller}
+            soul={soul}
+            identity={identity}
             emotion={emotion}
             memory={memory}
             evolution={evolution}

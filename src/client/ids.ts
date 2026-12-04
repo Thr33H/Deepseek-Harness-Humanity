@@ -31,7 +31,7 @@ export const PANEL_LABEL = 'Humanity'
  * 这是"工作台有哪些页"的**唯一真源**：导航条按它渲染，页面分发按它匹配。
  * 加一页只改这一行 + 分发里一行，不会出现"按钮有了、页面没接"或反过来。
  *
- * 顺序不是随意的：默认落在 `overview`（速览），后面按"她是谁 → 她此刻 → 她的经历 → 她怎么运行"排。
+ * 顺序不是随意的：默认落在 `overview`（速览），后面按"TA是谁 → TA此刻 → TA的经历 → TA怎么运行"排。
  */
 export const PAGES = ['overview', 'soul', 'identity', 'emotion', 'memory', 'autonomy', 'settings'] as const
 
@@ -41,6 +41,6 @@ export type PageId = (typeof PAGES)[number]
 /**
  * 默认页。
  *
- * 从侧栏点进来先看总览：这一页回答"她现在什么样"，其余六页都是"进去办事"。
+ * 从侧栏点进来先看总览：这一页回答"TA现在什么样"，其余六页都是"进去办事"。
  */
 export const DEFAULT_PAGE: PageId = 'overview'

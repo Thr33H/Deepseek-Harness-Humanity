@@ -1,10 +1,10 @@
 /**
- * 精力：她这副身体还剩多少力气。
+ * 精力：TA这副身体还剩多少力气。
  *
  * ### 为什么按 token 记消耗，而不是按时间
  *
- * 用时间量"累"是假的：她坐在那儿发呆一天也会掉精力。token 是"她真的过了多少东西"的度量，
- * 而且天然把两件事放进同一个账本 —— 跟你聊天、她自己出门看东西，花的是同一副身体。
+ * 用时间量"累"是假的：TA坐在那儿发呆一天也会掉精力。token 是"TA真的过了多少东西"的度量，
+ * 而且天然把两件事放进同一个账本 —— 跟你聊天、TA自己出门看东西，花的是同一副身体。
  *
  * ### 为什么恢复是一条曲线，不是一个常数
  *
@@ -14,7 +14,7 @@
  * ### 缓存读取要打折
  *
  * 真机实测（2026-11-23）：一轮对话里新输入约 1.2k token、输出约 0.7k，**缓存读取约 41k**。
- * 按原始 token 算，等于"每轮把同一段上下文重读一遍"都算成她花了力气 —— 长对话会瞬间把她累垮。
+ * 按原始 token 算，等于"每轮把同一段上下文重读一遍"都算成TA花了力气 —— 长对话会瞬间把TA累垮。
  * 所以按真实成本加权：`新输入 + 输出 + 0.1 × 缓存读`。
  * @module humanity/evolution/energy
  */
@@ -37,7 +37,7 @@ export const SLEEP_INERTIA = 6
  * 一次醒来本身的"起动成本"（点）。
  *
  * 为什么要它：真机第一晚记了 6 次醒来，总消耗只有 0.6 点 —— 光算 token 的话，
- * 她自己的一天几乎不花力气，于是永远累不了、永远不睡。人在"出去转一圈"这件事上，
+ * TA自己的一天几乎不花力气，于是永远累不了、永远不睡。人在"出去转一圈"这件事上，
  * 花掉的主要是时间与精神，不是说了几个字。这个数按"一天醒 8 次就该明显累"定。
  */
 export const WAKE_COST = 5
@@ -96,7 +96,7 @@ export function drainPoints(weighted: number, tokensToday: number): number {
   return (weighted / TOKENS_PER_POINT) * fatigue
 }
 
-/** 某个时刻在她时区里是几点。 */
+/** 某个时刻在TA时区里是几点。 */
 function localHour(iso: string, timeZone?: string): number {
   const at = Date.parse(iso)
   if (!Number.isFinite(at)) return 12
@@ -135,7 +135,7 @@ function blockRecovery(energy: number, blockIndex: number, hour: number): number
  * 睡够（精力 ≥ {@link WAKE_AT} 且已睡满 {@link SLEEP_MIN_MINUTES}）就醒来，并扣掉起床迷糊。
  * @param state - 上一次结算后的状态。
  * @param nowIso - 现在。
- * @param timeZone - 她的时区。
+ * @param timeZone - TA的时区。
  * @returns 结算后的状态（`energyAt` 一定是 `nowIso`）。
  */
 export function settleEnergy(state: EnergyState, nowIso: string, timeZone?: string): EnergyState {
@@ -176,7 +176,7 @@ export function settleEnergy(state: EnergyState, nowIso: string, timeZone?: stri
  * 与 {@link settleEnergy} 用同一条曲线，所以"排的时间"和"真到点的结算"不会打架。
  * @param energy - 现在的精力。
  * @param fromIso - 从什么时候开始算（通常是"现在"）。
- * @param timeZone - 她的时区。
+ * @param timeZone - TA的时区。
  * @returns 分钟数（至少到下一条睡眠最短时长）。
  */
 export function minutesToWake(energy: number, fromIso: string, timeZone?: string): number {
@@ -203,7 +203,7 @@ export function shouldSleep(state: EnergyState): boolean {
 }
 
 /**
- * 这次醒来之后，她是不是**今天到头了**（该睡）。
+ * 这次醒来之后，TA是不是**今天到头了**（该睡）。
  *
  * 两条路进睡眠：
  * 1. 精力掉到底线（{@link SLEEP_AT}）；
@@ -227,7 +227,7 @@ export function startsSleeping(input: {
 /**
  * 让"今天已经花了多少 token"跨天归零。
  * @param dayKey - 状态里记的日期。
- * @param today - 现在的日期（她的时区）。
+ * @param today - 现在的日期（TA的时区）。
  * @param tokensToday - 记着的量。
  * @returns 今天该用的量。
  */

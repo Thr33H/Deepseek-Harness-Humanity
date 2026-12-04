@@ -63,7 +63,7 @@ export function buildEcho(entries: readonly RecallEchoSource[]): EmotionShift[] 
     if (!(EMOTION_KINDS as readonly string[]).includes(affect.kind)) continue
     shifts.push({
       kind: affect.kind as EmotionKind,
-      // 用记忆里记下的**对象**：想起"她对我说的那句话"，要加回"对TA"那一条，
+      // 用记忆里记下的**对象**：想起"TA对我说的那句话"，要加回"对TA"那一条，
       // 不能默认落到 world（那会让 trust:user 40 旁边凭空多出一条 trust:world 5）。
       target: (affect.target as EmotionTarget | undefined) ?? 'world',
       delta: Math.min(ECHO_MAX, Math.max(ECHO_MIN, Math.round(affect.intensity * ECHO_RATIO))),

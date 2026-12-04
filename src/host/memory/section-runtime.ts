@@ -34,16 +34,16 @@ export interface MemorySectionDeps {
   /** 写进命名空间（由 `section.ts` 提供，内部走 settings.replace）。 */
   write(doc: MemoryDocument): void
   /**
-   * 对方叫什么（人格那边的「对TA的称呼」）。
+   * 对方叫什么（身份卡里的「称呼」）。
    *
-   * 为什么需要它：她记下"有人看了我那件事"时必须用名字 —— 记忆里一旦出现"他/对方"，
+   * 为什么需要它：TA记下"有人看了我那件事"时必须用名字 —— 记忆里一旦出现"对方"这类指代，
    * 将来多个人就会串成一团（2026-11-21 定下的视角规则）。
    */
   userName?(): string
   /**
-   * 她的性格（只取用得上的两根轴）。
+   * TA的性格（只取用得上的两根轴）。
    *
-   * 缺席时反应强度退回基准值 —— 人格模块没开、或还没初始化，都不该让她"没有反应"。
+   * 缺席时反应强度退回基准值 —— 人格模块没开、或还没初始化，都不该让TA"没有反应"。
    */
   character?(): MemoryCharacter | undefined
   /**
@@ -110,7 +110,7 @@ export async function reveal(
   if (record === undefined) return '那条记忆已经不在了。'
   if (record.cost <= DISCLOSURE_THRESHOLD) return '这条本来就说得出，不用这样看。'
 
-  // 秘密被看穿：代价归零，她不会马上忘掉这件事，只是不再需要瞒。
+  // 秘密被看穿：代价归零，TA不会马上忘掉这件事，只是不再需要瞒。
   // 同时在**这一条**上留下"你看过"的痕迹（时间戳，后看的覆盖先看的）。
   await store.put({
     ...record,
@@ -132,7 +132,7 @@ export async function reveal(
  *
  * 这是整套记忆里**唯一**会真正抹掉记录的路径，所以它只由一件事触发：用户在门口明确要求。
  * 遗忘（强度掉到看不见）不等于删除 —— 淡了的记录还在，能被特定的线索唤醒；
- * 而删掉的是"这件事再也不会发生在她身上了"。
+ * 而删掉的是"这件事再也不会发生在TA身上了"。
  *
  * 删的时候顺手把归拢记录里的引用摘掉：那条概括不能再声称"是从这几件事攒出来的"。
  * @param store - 记忆读写。
@@ -191,7 +191,7 @@ function viewOf(record: MemoryRecord, now: Date, feltLabelOf?: (kind: string) =>
     feltKind: record.felt.kind,
     feltLabel: record.felt.kind === '' ? '' : (feltLabelOf?.(record.felt.kind) ?? record.felt.kind),
     feltIntensity: Math.round(record.felt.intensity),
-    // 强度**在读的时候算**：主键那份是"上次被想起时"的值，直接显示会显得她一直没忘。
+    // 强度**在读的时候算**：主键那份是"上次被想起时"的值，直接显示会显得TA一直没忘。
     strength: Math.round(strengthAt(record, now) * 1000) / 1000,
     recalled: record.recalled,
     /** 被越过门槛查看过的时刻（空串 = 没看过）。界面在那一行上标一个「你看过」。 */
@@ -361,7 +361,7 @@ export function createMemorySectionRuntime(deps: MemorySectionDeps): MemorySecti
      *
      * 执行一条命令要写两条记忆，是**异步且慢**的；而这期间宿主自己写投影又会触发一次变更，
      * 于是"同一个还没清空的命令"被读到第二次、第三次 —— 用户点一次"确认要看"，
-     * 库里冒出 8 条"他看了我那件事"。这里用一把内存锁挡住重入：同一时刻只跑一次。
+     * 库里冒出 8 条"对方看了我那件事"。这里用一把内存锁挡住重入：同一时刻只跑一次。
      */
     consume: async () => {
       if (consuming) return

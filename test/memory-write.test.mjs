@@ -465,7 +465,8 @@ test('整合：两段并发整合不会写出两条一模一样的记忆（先�
 test('记忆的说明自己讲边界：记忆的事与人格的事分开（系统提示词不再代管）', () => {
   // 2026-11-22：人格的系统提示词里原本写着"稳定事实用 humanity_remember 记"，那是记忆
   // 还在系统提示词里当兄弟段落的年代留下的。拆开后两边各守一侧：记忆这边也要说清"什么不归我"。
-  assert.match(MEMORY_GUIDANCE, /人格/, '记忆的说明里要指一下另一个人格那边')
+  // 2026-12-01：人格拆成两张卡，边界的那句话改成"那是两张卡的事 / 身份卡的词条"。
+  assert.match(MEMORY_GUIDANCE, /两张卡|身份卡/, '记忆的说明里要指一下人格那边（两张卡）')
   assert.equal(MEMORY_GUIDANCE.includes('humanity_persona'), false, '记忆的说明不教人格工具')
   assert.equal(MEMORY_GUIDANCE.includes('humanity_remember'), true, '记忆自己的工具由它自己说')
 })

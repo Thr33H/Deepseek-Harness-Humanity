@@ -36,7 +36,7 @@ export interface ApprovalSeam {
 export const OUTCOME_REASON: Record<Exclude<ApprovalOutcome, 'allowed-once'>, string> = {
   rejected: '对方拒绝了这次改动，没有写入。',
   cancelled: '这次改动被取消，没有写入。',
-  unavailable: '当前环境没有可用的确认入口，所以没有写入。请告诉对方这一改动需要他确认。',
+  unavailable: '当前环境没有可用的确认入口，所以没有写入。请告诉对方这一改动需要对方确认。',
 }
 
 /**

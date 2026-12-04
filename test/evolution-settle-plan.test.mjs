@@ -89,7 +89,7 @@ test('收账判定：本子空的、进程那天之前就活着 ⇒ 才能说她
   const plan = decideSettle(facts({ startedDay: '2026-11-20' }))
   assert.equal(plan.kind, 'cannot')
   assert.match(plan.reason, /没在自己房间里留下话/)
-  assert.match(plan.reason, /没跟他说过话/)
+  assert.match(plan.reason, /没跟对方说过话/)
 })
 
 test('收账判定：进程是当天才起来的 ⇒ 只能说看不出来，不许冒充结论', () => {

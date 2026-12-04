@@ -38,7 +38,7 @@ test('采样：每个「种类 × 对象」各占一个槽（同种情绪冲谁�
   assert.equal(point.values.length, HISTORY_SLOT_COUNT, '八种 × 三个对象')
   assert.equal(HISTORY_SLOT_COUNT, EMOTION_KINDS.length * EMOTION_TARGETS.length)
   // 同一股愤怒冲你和冲自己是两个槽 —— 只按种类记会让两条曲线画出同一条线（真机踩过）。
-  assert.equal(point.values[historySlotOf('anger', 'user')], 30, '对TA的愤怒')
+  assert.equal(point.values[historySlotOf('anger', 'user')], 30, '对对方的愤怒')
   assert.equal(point.values[historySlotOf('anger', 'self')], 70, '对自己的愤怒是另一个槽')
   assert.equal(point.values[historySlotOf('joy', 'user')], 12)
   assert.equal(point.values[historySlotOf('fear', 'self')], 0, '没有的那种就是 0')
@@ -93,7 +93,7 @@ test('读坏数据：形状不对就当没有历史，不抛', () => {
   assert.deepEqual(asHistory({ points: 'nope' }), { points: [] })
   assert.deepEqual(asHistory({ points: [{ at: '', values: [] }] }), { points: [] })
   // 值的个数对不上 → 整个点丢掉。这条同时把 0.10.25 之前的老格式（只按种类记 8 个值）
-  // 挡在外面：混着读会让「对TA的愤怒」读到「对自己的愤怒」的槽。
+  // 挡在外面：混着读会让「对对方的愤怒」读到「对自己的愤怒」的槽。
   assert.deepEqual(asHistory({ points: [{ at: '2026-11-29T00:00:00.000Z', values: [1, 2, 3, 4, 5, 6, 7, 8] }] }), {
     points: [],
   })

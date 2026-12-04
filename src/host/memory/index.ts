@@ -38,10 +38,10 @@ export { MEMORY_RECALL_TOOL, MEMORY_REMEMBER_TOOL } from './constants.js'
 /** 宿主交给记忆模块的外部事实（依赖由宿主注入，记忆内部不去猜）。 */
 export interface MemoryDeps {
   /**
-   * 哪个会话要**完全跳过**记忆这一步（她自己的时间）。
+   * 哪个会话要**完全跳过**记忆这一步（TA自己的时间）。
    *
-   * 为什么：注入按会话全局跑，她独处时被推"想起他累了"这类内容，会放下手上的事去照顾一个
-   * 不在场的人（2026-11-24 12:38 真机）。她真想起来的时侯有 `humanity_recall` 可以主动查。
+   * 为什么：注入按会话全局跑，TA独处时被推"想起对方累了"这类内容，会放下手上的事去照顾一个
+   * 不在场的人（2026-11-24 12:38 真机）。TA真想起来的时侯有 `humanity_recall` 可以主动查。
    */
   skipSession?(): string
   /** 已就绪的套件存储句柄；未就绪时返回 `undefined`。 */
@@ -51,7 +51,7 @@ export interface MemoryDeps {
   /** 每轮最多带几条（配置现读；0 = 只靠工具）。 */
   maxInject(): number
   /**
-   * 写下这一刻她的情绪指纹（宿主从情绪模块现读；缺席时记忆照常写，只是不带温度）。
+   * 写下这一刻TA的情绪指纹（宿主从情绪模块现读；缺席时记忆照常写，只是不带温度）。
    *
    * 记忆不该因为情绪模块没接上就写不进去 —— 这条线是**可选增益**，不是前置条件。
    */
@@ -60,12 +60,12 @@ export interface MemoryDeps {
   mood?(): MemoryMood | undefined
   /** 这一轮想起了哪几条（宿主转给情绪模块做回声；失败了也只影响心情）。 */
   onRecalled?(records: readonly MemoryRecord[]): void
-  /** 对方叫什么（被窥探之后她记的那一笔要用名字）。 */
+  /** 对方叫什么（被窥探之后TA记的那一笔要用名字）。 */
   userName?(): string
   /**
-   * 她的性格（被窥探之后的反应强度由它定）。
+   * TA的性格（被窥探之后的反应强度由它定）。
    *
-   * 读不到时传 `undefined`，反应退回基准值 —— 那不等于"她很稳定"。
+   * 读不到时传 `undefined`，反应退回基准值 —— 那不等于"TA很稳定"。
    */
   character?(): MemoryCharacter | undefined
   /** 生效时区（"昨天/今天"按它算日历日；读不到就按 24 小时）。 */

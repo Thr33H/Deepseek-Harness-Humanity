@@ -8,7 +8,7 @@
  * （命令的执行权在宿主，见 `section-runtime` 的 `consume`）。
  * @module deepseek-harness-humanity/client/memory-channel
  */
-import type { PersonaChannel, PersonaNamespaceView, RemoteOutcome } from './persona-channel.js'
+import type { CardChannel, CardNamespaceView, RemoteOutcome } from './persona-channel.js'
 
 /**
  * 记忆命名空间。
@@ -19,6 +19,6 @@ import type { PersonaChannel, PersonaNamespaceView, RemoteOutcome } from './pers
 export const MEMORY_NAMESPACE = 'humanity-memory'
 
 /** 记忆工作台用到的通道：`describe` 读投影，`replace` 写命令槽。 */
-export type MemoryChannel = Pick<PersonaChannel, 'describe' | 'replace'>
+export type MemoryChannel = Pick<CardChannel, 'describe' | 'replace'>
 
-export type { PersonaNamespaceView, RemoteOutcome }
+export type { CardNamespaceView, RemoteOutcome }

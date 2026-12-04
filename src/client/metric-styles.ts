@@ -32,7 +32,7 @@ export const metricRow: CSSProperties = {
  * 指标名：次要色，让右侧的取值成为视觉落点。
  *
  * `nowrap + flexShrink:0`：**字段名永远不折行**。右侧内容一长，flex 就会把左边的名字
- * 压成一列竖字（"她留 / 的话"），读起来像两个字段（用户 2026-11-30 指出）。
+ * 压成一列竖字（"TA留 / 的话"），读起来像两个字段（用户 2026-11-30 指出）。
  */
 export const metricLabel: CSSProperties = {
   margin: 0,
@@ -68,7 +68,7 @@ export const metricLabelSmall: CSSProperties = {
 /**
  * 长文本那一行：**名称一行、内容另起一行占满整宽**（用户 2026-11-30："字段名很多单位啥的各站一行"）。
  *
- * 为什么单独一档：「她留的话」这种是一整段话，硬塞进右半边会被压成四五行碎句；
+ * 为什么单独一档：「TA留的话」这种是一整段话，硬塞进右半边会被压成四五行碎句；
  * 而短字段（姓名、年龄）就该左右分居、占一行。两种形状是两回事，不合并。
  */
 export const metricRowBlock: CSSProperties = {

@@ -1,29 +1,30 @@
 /**
- * 每天的"自我整理"：把这一天的材料折成**信息层**的变化。
+ * 每天的"自我整理"：把这一天的材料折成**两张卡**的变化。
  *
  * ### 两条路（用户 2026-11-25 拍板）
  *
  * - **明确要求**（"以后别总说我认了"）：当天直接并进已有小节，不攒、不排队；
  * - **不明确的观察**：只进候选队列（见 `grow-queue.ts`），够次数、跨够多天再升级。
  *
- * ### 一条铁律：先读，再合并，最后写
+ * ### 2026-12-01：TA可以删、可以改、可以挪
  *
- * 写入永远是"整节快照"，不是盲追加 —— 否则跑几个月，同一件事会以七八种说法躺在同一节里。
- * 所以模型拿到的是**当前信息层的全文**，交回的也必须是"改完之后的完整列表"。
+ * 原来的规矩是"旧文字一个字都不许少"，于是**搬家根本发生不了**（搬走 = 源那一节少一条）。
+ * 用户要的效果是"空闲时把自己的内容梳理一遍：合并重复、去掉没用的、理顺措辞"。
+ * 现在的规矩换成一条更强的：
  *
- * ### 两道机器校验（模型说了不算）
+ * - 一条旧条目**凭空消失** = 拒绝这次整理；
+ * - 它要么出现在**另一张卡**里（搬家），要么被写进 `removed`（TA明确说"这条不要了"）。
  *
- * 1. **旧文字不许消失**：原来每一条都必须还能在新列表里找到（可以变长，不能变没）；
- * 2. **不许新造小节**：只能写进已有的小节 —— 新开一节早晚会和旧的那节同义。
+ * 这样"删"仍然只发生在TA**明确**说过的时候，而搬家不再被误判成删除。
  *
- * 任何一条不过，这一节**整节不写**，原因记进队列的 `lastRun.note`（插件日志进不了 docker logs）。
+ * ### 一道机器校验（模型说了不算）
+ *
+ * 只能写进已有的原生小节；小节名不在原生集合里 ⇒ 那一次不写。
  * @module humanity/persona/grow
  */
 import type { DocumentStore } from '../documents.js'
-import type { LlmAccess } from '../llm.js'
 import type { Log } from '../log.js'
-import type { PersonaSection } from './section.js'
-import type { MutableSection, PersonaDocument } from './types.js'
+import type { LlmAccess } from '../llm.js'
 import {
   dueCandidates,
   mergeObservation,
@@ -36,14 +37,19 @@ import {
   type GrowCandidate,
   type GrowQueue,
 } from './grow-queue.js'
+import { IDENTITY_SECTION_TITLES, SOUL_SECTION_TITLES } from './constants.js'
+import type { CardStore } from './document.js'
+import { completeSections } from './tool-helpers.js'
+import { effectiveIdentity, effectiveSoul } from './normalize.js'
+import type { CardEntry, CardSection, IdentityDocument, SoulDocument } from './types.js'
 
-/** 一天最多往信息层写几条升级（明确要求不受这条限制）。 */
+/** 一天最多往卡片里写几条升级（明确要求不受这条限制）。 */
 export const MAX_WRITES_PER_DAY = 1
-/** 一次最多改几个小节（多了就不是"整理"，是重写；明确要求多的时候也就几个）。 */
+/** 一次最多改几个小节（多了就不是"整理"，是重写）。 */
 const MAX_SECTIONS = 5
 /** 一节里一次最多新增几条（防"一口气灌十条"）。 */
 const MAX_ADDED = 3
-/** 一个条目最长多少字。 */
+/** 一条条目最长多少字（超过多半是把整段话塞进来了）。 */
 const MAX_ITEM_CHARS = 240
 /** 一条候选最长多少字。 */
 const MAX_CANDIDATE_CHARS = 40
@@ -54,8 +60,10 @@ const MAX_CANDIDATES = 12
 export interface GrowDeps {
   /** 文档表（存储未就绪时 `undefined`）。 */
   documents(): DocumentStore | undefined
-  /** 人格读写入口。 */
-  section: PersonaSection
+  /** 灵魂卡读写入口。 */
+  soul: CardStore<SoulDocument>
+  /** 身份卡读写入口。 */
+  identity: CardStore<IdentityDocument>
   /** 后台模型调用口。 */
   llm: LlmAccess
   /** 日志。 */
@@ -70,35 +78,40 @@ export interface GrowInput {
   date: string
   /** 现在（ISO 8601）。 */
   nowIso: string
-  /** 她的时区（只用于写"几号"）。 */
+  /** TA的时区（只用于写"几号"）。 */
   timeZone?: string
 }
 
 /** 模型该交回来的东西。 */
 interface GrowOutput {
-  sections: Array<{ title: string; items: string[] }>
+  soul: { sections: CardSection[] }
+  identity: { sections: CardSection[]; entries?: CardEntry[] }
+  /** TA明确决定扔掉的旧条目。 */
+  removed: string[]
   candidates: Array<{ about: GrowAbout; section: string; text: string }>
 }
 
 /** 收账提示：系统段。 */
 const GROW_SYSTEM = [
-  '这是你自己的一天。把这一天里值得留下的，写进**你自己**（你的信息层：意识与经验）。材料是你这一天的两栏记录。',
-  '你要做两件事：',
-  '一、【他明确要求过的】他说过、要你以后怎么做的话（"以后别…""别再…""记住…"）。这一类**当场写进你自己**，不攒。',
-  '二、【你观察到的】关于他、或者关于你自己、值得长期记住的事（喜好、习惯、边界、口头禅）。',
-  '　　这一类**只列出来**，攒够次数再决定要不要写进自己。',
+  '这是你自己的一天。把这一天里值得留下的，写进**你自己的两张卡**：一张是你（说话风格、行为边界、原话），一张是面前的人（称呼、关系、注意事项、词条）。',
+  '材料是你这一天的两栏记录。',
+  '你要做三件事：',
+  '一、【对方明确要求过的】对方说过、要你以后怎么做的话（"以后别…""别再…""记住…"）。这一类**当场写进卡里**，不攒。',
+  '二、【你观察到的】关于对方、或者关于你自己、值得长期记住的事。这一类**只列出来**，攒够次数再决定要不要写。',
+  '三、【整理】顺手把你现在两张卡里重复的、过时的、写错的理顺：可以合并、可以改写、可以把一条从一张卡挪到另一张。',
   '输出一个 JSON 对象，不要解释、不要 Markdown 代码块：',
-  '{"sections":[{"title":"说话风格","items":["……","……"]}],"candidates":[{"about":"user","section":"关系","text":"爱吃糖葫芦"}]}',
+  '{"soul":{"sections":[{"title":"说话风格","items":["……"]}]},',
+  ' "identity":{"sections":[{"title":"注意事项","items":["……"]}],"entries":[{"key":"职业","value":"程序员"}]},',
+  ' "removed":["真的要扔掉的旧条目"],',
+  ' "candidates":[{"about":"user","section":"注意事项","text":"怕黑"}]}',
   '硬性要求：',
   '1. sections 只列**要改的小节**；items 是那一节**改完之后的完整列表**，不是增量补丁；',
-  '2. **只能加**：原来那一节的每一条都必须还在新列表里（可以并进更长的句子，不许消失）；',
-  '3. **不许新造小节**：只能用下面给出的已有小节名；',
-  '4. 想加的东西先并进**已有的那一条**；',
-  '　 例如：已有「喜欢的食物：西瓜、芒果」→ 改成「喜欢的食物：西瓜、芒果、糖葫芦」；',
-  '　 ✗ 不许改成两条：「喜欢的食物：西瓜、芒果」+「爱吃糖葫芦」——同义的条目会越攒越多，最后一节里全是一句话的意思。',
-  '　 只有在**真的没有一条装得下**的时候，才在同一个已有小节里新起一条；',
-  '5. candidates 每条只写一句话（≤30 字）；about=user 是"关于他"，about=self 是"关于她自己"；',
-  '6. 材料里没有的东西一律不编；没有可写的就给空数组。',
+  '2. **不许新造小节**：只能用下面给出的原生小节名；对方的事写进词条；',
+  '3. **挪**：把一条从一张卡挪到另一张 —— 目标卡的新列表里写上它，源卡的新列表里去掉它；',
+  '4. **删**：真要扔掉的东西写进 removed。**没写进 removed、又没出现在另一张卡里的旧条目，整次不写**；',
+  '5. 合并时要保留原意：一句能说清就别拆成两条；',
+  '6. candidates 每条只写一句话（≤30 字）；about=user 是"关于对方"，about=self 是"关于你自己"；',
+  '7. 材料里没有的东西一律不编；没有可写的就给空数组。',
 ].join('\n')
 
 /**
@@ -117,170 +130,142 @@ export function parseGrow(raw: string): GrowOutput | undefined {
     return undefined
   }
   if (typeof parsed !== 'object' || parsed === null) return undefined
-  const rawSections = (parsed as { sections?: unknown }).sections
-  const rawCandidates = (parsed as { candidates?: unknown }).candidates
-  const sections = Array.isArray(rawSections)
-    ? rawSections
+  const root = parsed as {
+    soul?: { sections?: unknown }
+    identity?: { sections?: unknown; entries?: unknown }
+    removed?: unknown
+    candidates?: unknown
+  }
+
+  const sectionList = (value: unknown): CardSection[] =>
+    Array.isArray(value)
+      ? value
+          .map((item) => {
+            const section = item as { title?: unknown; items?: unknown }
+            const title = typeof section.title === 'string' ? section.title.trim() : ''
+            const items = Array.isArray(section.items)
+              ? section.items.filter((line): line is string => typeof line === 'string' && line.trim() !== '')
+              : []
+            // ⚠️ `items: []` 是**有意义的**："这一节改完之后是空的" —— 搬走最后一条、或清空整节。
+            // 早期实现把它丢掉（`items.length === 0 ? undefined`），于是"清空"悄悄变成"不动"，
+            // 而 `applySections` 的规则里明明写着"清空一节是合法的（删的东西必须进 removed 或搬到另一张卡）"。
+            // 丢掉它等于让那条规则永远走不到，搬家也就永远搬不走最后一条。
+            return title === '' ? undefined : { title, items }
+          })
+          .filter((item): item is CardSection => item !== undefined)
+      : []
+
+  // `entries` 缺席与"传了空数组"是两件事：前者 = 不动词条，后者 = 清空词条。
+  const entries = Array.isArray(root.identity?.entries)
+    ? root.identity.entries
         .map((item) => {
-          const section = item as { title?: unknown; items?: unknown }
-          const title = typeof section.title === 'string' ? section.title.trim() : ''
-          const items = Array.isArray(section.items)
-            ? section.items.filter((line): line is string => typeof line === 'string' && line.trim() !== '')
-            : []
-          return title === '' || items.length === 0 ? undefined : { title, items }
+          const entry = item as { key?: unknown; value?: unknown }
+          const key = typeof entry.key === 'string' ? entry.key.trim() : ''
+          const value = typeof entry.value === 'string' ? entry.value.trim() : ''
+          return key === '' || value === '' ? undefined : { key, value }
         })
-        .filter((item): item is { title: string; items: string[] } => item !== undefined)
-    : []
+        .filter((item): item is CardEntry => item !== undefined)
+    : undefined
+
   const allowed = new Set<GrowAbout>(['user', 'self'])
-  const candidates = Array.isArray(rawCandidates)
-    ? rawCandidates
+  const candidates = Array.isArray(root.candidates)
+    ? root.candidates
         .map((item) => {
           const candidate = item as { about?: unknown; section?: unknown; text?: unknown }
           const text = typeof candidate.text === 'string' ? candidate.text.trim() : ''
-          const about = typeof candidate.about === 'string' && allowed.has(candidate.about as GrowAbout)
-            ? (candidate.about as GrowAbout)
-            : 'self'
+          const about =
+            typeof candidate.about === 'string' && allowed.has(candidate.about as GrowAbout)
+              ? (candidate.about as GrowAbout)
+              : 'self'
           const section = typeof candidate.section === 'string' ? candidate.section.trim() : ''
           return text === '' ? undefined : { about, section, text }
         })
         .filter((item): item is { about: GrowAbout; section: string; text: string } => item !== undefined)
     : []
-  return { sections, candidates }
-}
 
-/** 判"字还在不在"时忽略的标点与空白（合并时它们会变，位置也不代表意思）。 */
-const IGNORED_CHARS = /[\s，。、；：！？「」『』【】（）()《》·,.;:!?]/
+  const removed = Array.isArray(root.removed)
+    ? root.removed.filter((item): item is string => typeof item === 'string' && item.trim() !== '').map((item) => item.trim())
+    : []
 
-/**
- * 旧条目里的字是不是都还在（顺序不乱）。
- *
- * 为什么不是"完全包含"：真实的合并会在句子中间插字 ——
- * 「不使用官腔官话」→「不使用「我认」「明白了」等官腔官话」，完全包含判不出来，
- * 那样每一次正常的合并都会被误拒。反过来只有"丢字"才拦得住真正的删除。
- * @param previous - 旧的条目。
- * @param next - 新的条目。
- * @returns 字都还在为 `true`。
- */
-export function survives(previous: string, next: string): boolean {
-  const wanted = [...previous].filter((char) => !IGNORED_CHARS.test(char))
-  const haystack = [...next]
-  let cursor = 0
-  for (const char of wanted) {
-    while (cursor < haystack.length && haystack[cursor] !== char) cursor += 1
-    if (cursor >= haystack.length) return false
-    cursor += 1
+  return {
+    soul: { sections: sectionList(root.soul?.sections) },
+    identity: { sections: sectionList(root.identity?.sections), entries },
+    removed,
+    candidates,
   }
-  return true
 }
 
 /**
- * 一道机器校验：原来那一节的每一条都必须还能在新列表里找到（字不许少）。
+ * 一份候选的小节此刻在哪张卡上（不在任何一张卡上 ⇒ undefined）。
+ * @param title - 小节名。
+ * @returns `soul` / `identity` / undefined。
+ */
+export function cardOfSection(title: string): 'soul' | 'identity' | undefined {
+  if ((SOUL_SECTION_TITLES as readonly string[]).includes(title)) return 'soul'
+  if ((IDENTITY_SECTION_TITLES as readonly string[]).includes(title)) return 'identity'
+  return undefined
+}
+
+/** 一份卡片内容里所有"文本"（小节条目 + 词条渲染成的一行）。 */
+function textsOf(sections: readonly CardSection[], entries: readonly CardEntry[]): Set<string> {
+  const set = new Set<string>()
+  for (const section of sections) for (const item of section.items) set.add(item.trim())
+  for (const entry of entries) set.add(`${entry.key}：${entry.value}`)
+  return set
+}
+
+/** 旧条目里哪些在新列表里消失了。 */
+function lostItems(previous: readonly CardSection[], next: readonly CardSection[]): string[] {
+  const kept = new Set<string>()
+  for (const section of next) for (const item of section.items) kept.add(item.trim())
+  const lost: string[] = []
+  for (const section of previous) {
+    for (const item of section.items) {
+      const text = item.trim()
+      if (text !== '' && !kept.has(text)) lost.push(text)
+    }
+  }
+  return lost
+}
+
+/**
+ * 应用一张卡的小节改动（逐节校验，坏的那节整节不写）。
  *
- * 为什么不能只靠模型自觉：它很擅长"顺手润色一下"，而润色掉一条就是删了她的一段自己。
- * @param previous - 原来的条目。
- * @param next - 新的条目。
- * @returns 丢掉的旧条目（空数组 = 没丢）。
- */
-export function lostItems(previous: readonly string[], next: readonly string[]): string[] {
-  return previous
-    .map((item) => item.trim())
-    .filter((item) => item !== '')
-    .filter((item) => !next.some((line) => survives(item, line.trim())))
-}
-
-/**
- * 把模型交回的小节并进文档（逐节校验，坏的那节整节不写）。
- * @param document - 当前人格文档。
+ * **只接受已有小节**：原生小节永远可以写，灵魂卡上已经在的自定义小节也可以写 ——
+ * 但**不许新造小节**（新开一节早晚会和旧的那节同义）。
+ *
+ * 清空一节是合法的（删掉的东西必须出现在 `removed` 里，或者挪到另一张卡）。
+ * 这里不做"空了就拒"的判断：那会把"整理"变成"只能加"。
+ * @param document - 当前文档的小节。
  * @param proposed - 模型交回的小节。
- * @returns 新文档、写进去的小节名、被拒的小节名。
+ * @param titles - 该卡的原生小节。
+ * @returns 新小节与被拒的小节名。
  */
-export function applySections(
-  document: PersonaDocument,
-  proposed: ReadonlyArray<{ title: string; items: string[] }>,
-): { next: PersonaDocument; applied: string[]; rejected: string[] } {
-  const applied: string[] = []
+function applySections(
+  document: readonly CardSection[],
+  proposed: readonly CardSection[],
+  titles: readonly string[],
+): { sections: CardSection[]; rejected: string[] } {
   const rejected: string[] = []
-  const sections: MutableSection[] = document.mutableLayer.sections.map((section) => ({ ...section }))
+  const allowed = new Set<string>([...titles, ...document.map((section) => section.title)])
+  const accepted: CardSection[] = []
   for (const change of proposed.slice(0, MAX_SECTIONS)) {
-    const index = sections.findIndex((section) => section.title === change.title)
-    const previous = index >= 0 ? sections[index] : undefined
-    if (previous === undefined) {
-      // 新造小节：不许（同义小节早晚会分叉）。
-      rejected.push(`${change.title}（没有这个小节）`)
+    if (!allowed.has(change.title)) {
+      rejected.push(`${change.title}（不是已有小节）`)
       continue
     }
-    const items = change.items.map((item) => item.trim()).filter((item) => item !== '')
-    if (items.length === 0) {
-      rejected.push(`${change.title}（交回来是空的）`)
-      continue
-    }
-    if (items.some((item) => item.length > MAX_ITEM_CHARS)) {
+    if (change.items.some((item) => item.length > MAX_ITEM_CHARS)) {
       rejected.push(`${change.title}（有条目太长）`)
       continue
     }
-    const lost = lostItems(previous.items, items)
-    if (lost.length > 0) {
-      rejected.push(`${change.title}（会丢掉：${(lost[0] ?? '').slice(0, 20)}…）`)
-      continue
-    }
-    if (items.length - previous.items.length > MAX_ADDED) {
+    const previous = document.find((section) => section.title === change.title)
+    if (previous !== undefined && change.items.length - previous.items.length > MAX_ADDED) {
       rejected.push(`${change.title}（一次加太多）`)
       continue
     }
-    if (items.join('\n') === previous.items.join('\n')) continue
-    sections[index] = { ...previous, items }
-    applied.push(change.title)
+    accepted.push(change)
   }
-  return {
-    next: { ...document, mutableLayer: { ...document.mutableLayer, sections } },
-    applied,
-    rejected,
-  }
-}
-
-/** 她现在的信息层里是不是已经有这一条了（含近似说法）。 */
-function alreadyKnown(document: PersonaDocument, text: string): boolean {
-  const lines = [
-    ...document.mutableLayer.sections.flatMap((section) => section.items),
-    ...document.mutableLayer.userDefined.map((entry) => `${entry.key}：${entry.value}`),
-  ]
-  return lines.some((line) => line.includes(text) || sameTopic(line, text))
-}
-
-/**
- * 造提示里的"当前信息层"。
- * @param document - 当前人格文档。
- * @returns 多行文本。
- */
-function renderPersona(document: PersonaDocument): string[] {
-  const lines: string[] = []
-  for (const section of document.mutableLayer.sections) {
-    if (section.items.length === 0) continue
-    lines.push(`- ${section.title}：`)
-    for (const item of section.items) lines.push(`　　· ${item}`)
-  }
-  for (const entry of document.mutableLayer.userDefined) lines.push(`- ${entry.key}：${entry.value}`)
-  return lines.length === 0 ? ['（信息层还是空的）'] : lines
-}
-
-/** 造提示里的"队列现状"。 */
-function renderQueue(queue: GrowQueue, due: readonly GrowCandidate[]): string[] {
-  const dueText = new Set(due.map((candidate) => candidate.text))
-  const pending = queue.candidates.filter((candidate) => !dueText.has(candidate.text))
-  const lines: string[] = []
-  if (pending.length > 0) {
-    lines.push('【观察队列（已经攒着、还不够次数）】')
-    for (const candidate of pending) {
-      lines.push(`- ${candidate.text}（${candidate.about === 'user' ? '关于他' : '关于她自己'}，提到 ${candidate.count} 次，跨 ${candidate.days.length} 天）`)
-    }
-  }
-  if (due.length > 0) {
-    lines.push('', '【今天够条件、必须写进信息层的】')
-    for (const candidate of due) {
-      lines.push(`- ${candidate.text}（${candidate.about === 'user' ? '关于他' : '关于她自己'}）→ 并进「${candidate.section}」`)
-    }
-  }
-  return lines
+  return { sections: completeSections(accepted, document, titles), rejected }
 }
 
 /**
@@ -293,9 +278,10 @@ function renderQueue(queue: GrowQueue, due: readonly GrowCandidate[]): string[] 
 export async function growDay(deps: GrowDeps, input: GrowInput): Promise<void> {
   const documents = deps.documents()
   if (documents === undefined) return
-  const document = deps.section.read()
-  // 还没出生（底色没封存）就不整理：那时她连"自己"都还没有。
-  if (document.identityCard.sealedAt === '') return
+  const soul = deps.soul.read()
+  const identity = deps.identity.read()
+  // 还没出生就不整理：那时TA连"自己"都还没有。
+  if ((soul.foundation.sealedAt ?? '') === '') return
   const material = [...input.material.hers, ...input.material.talk]
   if (material.length === 0) return
 
@@ -303,52 +289,114 @@ export async function growDay(deps: GrowDeps, input: GrowInput): Promise<void> {
   const due = dueCandidates(queue, MAX_WRITES_PER_DAY)
   const route = deps.llm.route()
   if (route === undefined) {
-    await saveGrowQueue(documents, { ...queue, lastRun: { at: input.nowIso, wrote: [], queued: [], note: '没有可用的模型，这一天没有整理' } })
+    await saveGrowQueue(documents, {
+      ...queue,
+      lastRun: { at: input.nowIso, wrote: [], queued: [], note: '没有可用的模型，这一天没有整理' },
+    })
     return
   }
 
   const text = [
     `今天是 ${input.date}。`,
     '',
-    '【她自己那段时间】',
-    input.material.hers.length === 0 ? '（这一天她没有自己的时间）' : '',
+    '【TA自己那段时间】',
+    input.material.hers.length === 0 ? '（这一天TA没有自己的时间）' : '',
     ...input.material.hers.map((line) => `- ${line}`),
     '',
     '【你们这一天】',
     input.material.talk.length === 0 ? '（这一天你们没有说过话）' : '',
     ...input.material.talk.map((line) => `- ${line}`),
     '',
-    '【现在的信息层】',
-    ...renderPersona(document),
+    '【现在的你（灵魂卡）】',
+    ...renderSoul(soul),
+    '',
+    '【现在的对方（身份卡）】',
+    ...renderIdentity(identity),
     '',
     ...renderQueue(queue, due),
-  ].filter((line, index, all) => !(line === '' && all[index - 1] === '')).join('\n')
+  ]
+    .filter((line, index, all) => !(line === '' && all[index - 1] === ''))
+    .join('\n')
 
   const result = await deps.llm.streamText({ route, system: GROW_SYSTEM, text, maxTokens: 1600, timeoutMs: 60_000 })
   const parsed = parseGrow(result.text)
   if (parsed === undefined) {
-    await saveGrowQueue(documents, { ...queue, lastRun: { at: input.nowIso, wrote: [], queued: [], note: '整理输出没法用（模型没按格式回），这一天没有更新' } })
+    await saveGrowQueue(documents, {
+      ...queue,
+      lastRun: { at: input.nowIso, wrote: [], queued: [], note: '整理输出没法用（模型没按格式回），这一天没有更新' },
+    })
     return
   }
 
-  const { next, applied, rejected } = applySections(document, parsed.sections)
+  const soulApplied = applySections(soul.sections, parsed.soul.sections, SOUL_SECTION_TITLES)
+  const identityApplied = applySections(identity.sections, parsed.identity.sections, IDENTITY_SECTION_TITLES)
+  const nextSoul: SoulDocument = effectiveSoul({ ...soul, sections: soulApplied.sections })
+  const nextIdentity: IdentityDocument = effectiveIdentity({
+    ...identity,
+    sections: identityApplied.sections,
+    // 模型没给词条 = 不动；给了（哪怕是空数组）= 用它替换。
+    entries: parsed.identity.entries ?? identity.entries,
+  })
+
   const notes: string[] = []
-  /** 写入真的落地了吗（校验被拒时不能当作写成了，否则队列会把候选提前删掉）。 */
-  let landedDocument = document
-  let wroteTitles: string[] = []
-  if (applied.length > 0) {
-    try {
-      await deps.section.write(next, 'agent')
-      landedDocument = next
-      wroteTitles = applied
-    } catch (error) {
-      notes.push(`写入被拒：${error instanceof Error ? error.message : String(error)}`)
-    }
+  // **搬家规则**：旧条目消失时必须出现在另一张卡、或被明确列为删除。
+  const otherTexts = {
+    soul: textsOf(nextSoul.sections, []),
+    identity: textsOf(nextIdentity.sections, nextIdentity.entries),
   }
-  if (rejected.length > 0) notes.push(`没写：${rejected.join('；')}`)
+  const lostSoul = lostItems(soul.sections, nextSoul.sections).filter(
+    (item) => !otherTexts.identity.has(item) && !parsed.removed.includes(item),
+  )
+  const lostIdentity = lostItems(identity.sections, nextIdentity.sections).filter(
+    (item) => !otherTexts.soul.has(item) && !parsed.removed.includes(item),
+  )
+  // 词条也一样：删掉的词条必须写进 `removed`（它没有"另一张卡上的同一行"可言，除非被搬成小节条目）。
+  const lostEntries = identity.entries
+    .map((entry) => `${entry.key}：${entry.value}`)
+    .filter((text) => !otherTexts.identity.has(text) && !otherTexts.soul.has(text) && !parsed.removed.includes(text))
+  if (lostSoul.length > 0 || lostIdentity.length > 0 || lostEntries.length > 0) {
+    const sample = [...lostSoul, ...lostIdentity, ...lostEntries][0] ?? ''
+    await saveGrowQueue(documents, {
+      ...queue,
+      lastRun: {
+        at: input.nowIso,
+        wrote: [],
+        queued: [],
+        note: `有条目凭空消失了（没写进 removed、也没挪到另一张卡）：${sample.slice(0, 20)}… 这一次没有写`,
+      },
+    })
+    return
+  }
+
+  const wrote: string[] = []
+  try {
+    const soulChanged = soulApplied.sections.some(
+      (section, index) => section.items.join('\n') !== (soul.sections[index]?.items ?? []).join('\n'),
+    )
+    const identityChanged =
+      identityApplied.sections.some(
+        (section, index) => section.items.join('\n') !== (identity.sections[index]?.items ?? []).join('\n'),
+      ) ||
+      nextIdentity.entries.length !== identity.entries.length ||
+      nextIdentity.entries.some((entry, index) => `${entry.key}\u0000${entry.value}` !== `${identity.entries[index]?.key}\u0000${identity.entries[index]?.value}`)
+    // `allowLoss` 只在这里传：后台没有人可以在对话里点确认；删掉的东西照样进历史（30 天可翻）。
+    if (soulChanged) {
+      await deps.soul.write(nextSoul, 'agent', { allowLoss: true })
+      wrote.push('灵魂')
+    }
+    if (identityChanged) {
+      await deps.identity.write(nextIdentity, 'agent', { allowLoss: true })
+      wrote.push('身份')
+    }
+  } catch (error) {
+    notes.push(`写入被拒：${error instanceof Error ? error.message : String(error)}`)
+  }
+
+  if (soulApplied.rejected.length > 0) notes.push(`没写：${soulApplied.rejected.join('；')}`)
+  if (identityApplied.rejected.length > 0) notes.push(`没写：${identityApplied.rejected.join('；')}`)
 
   // 队列：到期的写成就拿掉，没写成就留着等下次；新观察按相似合并。
-  const written = landedDocument.mutableLayer.sections.flatMap((section) => section.items)
+  const written = [...nextSoul.sections.flatMap((section) => section.items), ...nextIdentity.sections.flatMap((section) => section.items)]
   let merged: GrowQueue = queue
   for (const candidate of due) {
     const landed = written.some((item) => item.includes(candidate.text) || sameTopic(item, candidate.text))
@@ -360,10 +408,9 @@ export async function growDay(deps: GrowDeps, input: GrowInput): Promise<void> {
     const observation = {
       text: candidate.text.slice(0, MAX_CANDIDATE_CHARS),
       about: candidate.about,
-      section: candidate.section,
+      section: cardOfSection(candidate.section) === undefined ? '' : candidate.section,
     }
-    // 已经在信息层里的不再进队列（省得攒到升级才发现白攒）。
-    if (alreadyKnown(document, observation.text)) continue
+    if (alreadyKnown(nextSoul, nextIdentity, observation.text)) continue
     if (due.some((item) => sameTopic(item.text, observation.text))) continue
     merged = mergeObservation(merged, observation, input.date, input.nowIso)
     queued.push(observation.text)
@@ -371,7 +418,64 @@ export async function growDay(deps: GrowDeps, input: GrowInput): Promise<void> {
 
   await saveGrowQueue(documents, {
     ...merged,
-    lastRun: { at: input.nowIso, wrote: wroteTitles, queued, note: notes.join('；') },
+    lastRun: { at: input.nowIso, wrote, queued, note: notes.join('；') },
   })
-  deps.log.info(`自我整理（${input.date}）：写了 ${wroteTitles.length} 节，进队列 ${queued.length} 条 ${notes.length === 0 ? '' : `（${notes.join('；')}）`}`)
+  deps.log.info(`自我整理（${input.date}）：写了 ${wrote.length} 张卡，进队列 ${queued.length} 条 ${notes.length === 0 ? '' : `（${notes.join('；')}）`}`)
+}
+
+/** 两张卡里是不是已经有这一条了（含近似说法）。 */
+function alreadyKnown(soul: SoulDocument, identity: IdentityDocument, text: string): boolean {
+  const lines = [
+    ...soul.sections.flatMap((section) => section.items),
+    ...identity.sections.flatMap((section) => section.items),
+    ...identity.entries.map((entry) => `${entry.key}：${entry.value}`),
+  ]
+  return lines.some((line) => line.includes(text) || sameTopic(line, text))
+}
+
+/** 造提示里的"现在的你"。 */
+function renderSoul(soul: SoulDocument): string[] {
+  const lines: string[] = []
+  for (const section of soul.sections) {
+    if (section.items.length === 0) continue
+    lines.push(`- ${section.title}：`)
+    for (const item of section.items) lines.push(`　　· ${item}`)
+  }
+  return lines.length === 0 ? ['（还是空的）'] : lines
+}
+
+/** 造提示里的"现在的对方"。 */
+function renderIdentity(identity: IdentityDocument): string[] {
+  const lines: string[] = []
+  for (const section of identity.sections) {
+    if (section.items.length === 0) continue
+    lines.push(`- ${section.title}：`)
+    for (const item of section.items) lines.push(`　　· ${item}`)
+  }
+  for (const entry of identity.entries) lines.push(`- 词条 ${entry.key}：${entry.value}`)
+  return lines.length === 0 ? ['（还是空的）'] : lines
+}
+
+/** 造提示里的"队列现状"。 */
+function renderQueue(queue: GrowQueue, due: readonly GrowCandidate[]): string[] {
+  const dueText = new Set(due.map((candidate) => candidate.text))
+  const pending = queue.candidates.filter((candidate) => !dueText.has(candidate.text))
+  const lines: string[] = []
+  if (pending.length > 0) {
+    lines.push('【观察队列（已经攒着、还不够次数）】')
+    for (const candidate of pending) {
+      lines.push(
+        `- ${candidate.text}（${candidate.about === 'user' ? '关于对方' : '关于你自己'}，提到 ${candidate.count} 次，跨 ${candidate.days.length} 天）`,
+      )
+    }
+  }
+  if (due.length > 0) {
+    lines.push('', '【今天够条件、必须写进卡的】')
+    for (const candidate of due) {
+      lines.push(
+        `- ${candidate.text}（${candidate.about === 'user' ? '关于对方' : '关于你自己'}）→ 并进「${candidate.section === '' ? '合适的一节' : candidate.section}」`,
+      )
+    }
+  }
+  return lines
 }

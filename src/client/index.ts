@@ -19,7 +19,6 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
-import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { createElement } from 'react'
 
 import { EmotionWorkbenchController } from './emotion-controller.js'
@@ -30,7 +29,8 @@ import { en, NS, zh } from './locales.js'
 import { EMOTION_NAMESPACE } from './emotion-channel.js'
 import { EVOLUTION_NAMESPACE } from './evolution-channel.js'
 import { MEMORY_NAMESPACE } from './memory-channel.js'
-import { PERSONA_NAMESPACE, PersonaWorkbenchController } from './persona-controller.js'
+import { IdentityWorkbenchController, SoulWorkbenchController } from './persona-controller.js'
+import { IDENTITY_NAMESPACE, SOUL_NAMESPACE } from './persona-channel.js'
 import { MemoryWorkbenchController } from './memory-controller.js'
 import { attachRemoteController } from './remote-attach.js'
 import { SettingsWorkbenchController } from './settings-controller.js'
@@ -102,13 +102,16 @@ function registerWorkbench(ctx: Context, seat: ReturnType<typeof createWorkbench
 export function apply(ctx: Context): void {
   registerLocale(ctx)
 
-  // 五个状态机都不含 React，只持有"草稿/投影 + 远程通道"。
-  const controller = new PersonaWorkbenchController()
+  // 六个状态机都不含 React，只持有"草稿/投影 + 远程通道"：
+  // 两张卡各一个（数据在两个命名空间里，互不影响），加上四个只读观察窗。
+  const soul = new SoulWorkbenchController()
+  const identity = new IdentityWorkbenchController()
   const emotion = new EmotionWorkbenchController()
   const memory = new MemoryWorkbenchController()
   const evolution = new EvolutionWorkbenchController()
   const settings = new SettingsWorkbenchController()
-  attachRemoteController(ctx, controller, PERSONA_NAMESPACE, '人格')
+  attachRemoteController(ctx, soul, SOUL_NAMESPACE, '灵魂卡')
+  attachRemoteController(ctx, identity, IDENTITY_NAMESPACE, '身份卡')
   attachRemoteController(ctx, emotion, EMOTION_NAMESPACE, '情绪')
   attachRemoteController(ctx, memory, MEMORY_NAMESPACE, '记忆', { pollMs: 120_000 })
   attachRemoteController(ctx, evolution, EVOLUTION_NAMESPACE, '自主', { pollMs: 60_000 })
@@ -116,13 +119,13 @@ export function apply(ctx: Context): void {
   attachRemoteController(ctx, settings, 'humanity', '设置', { pollMs: 60_000 })
 
   registerSidebarEntry(ctx)
-  registerWorkbench(ctx, createWorkbenchSeat(controller, emotion, memory, evolution, settings))
+  registerWorkbench(ctx, createWorkbenchSeat(soul, identity, emotion, memory, evolution, settings))
 }
 
 // 这几个符号导出是**给测试用的**（与第一方客户端插件导出自己的控制器同一做法）：
 // 崩溃防线（属性兜底 / 错误边界）必须能被独立渲染验证，否则只能靠真机去撞。
-export { PERSONA_NAMESPACE, PersonaWorkbenchController } from './persona-controller.js'
-export { HUMANITY_NAMESPACE } from './persona-channel.js'
+export { SOUL_NAMESPACE, IDENTITY_NAMESPACE, HUMANITY_NAMESPACE } from './persona-channel.js'
+export { SoulWorkbenchController, IdentityWorkbenchController } from './persona-controller.js'
 export { MEMORY_NAMESPACE } from './memory-channel.js'
 export { EMOTION_NAMESPACE, asEmotionDocument } from './emotion-channel.js'
 export { EmotionWorkbenchController } from './emotion-controller.js'

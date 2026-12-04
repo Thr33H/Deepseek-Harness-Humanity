@@ -1,675 +1,503 @@
 /**
- * 人格校验与规范化的测试。
+ * 两张卡的**校验与规范化**测试。
  *
- * 这里钉的是**判定边界**，尤其是两条最容易写错的：
- * 1. 同一个改法，"用户"与"Agent"的结论必须不同——用户在工作台里改底色是权威输入，
- *    Agent 改则触发封存拒绝（P-013/P-023）；
- * 2. 低风险（去空白、去重）自动做，高风险（删核心字段、整节删除）一律拒绝，
- *    长文本只警告不拒绝（P-010/P-015）。
+ * 这里钉的是判定边界，尤其是两条最容易写错的：
+ * 1. 同一个改法，"对方"（工作台）与"Agent"的结论必须不同 —— 对方在工作台里改是权威输入，
+ *    Agent 改已封存的固定字段则被拒（P-013/P-023）；
+ * 2. 低风险（去空白、去重条目）自动做，高风险（整节清空、封存字段）一律拒绝，
+ *    而"对方在对话里确认过"只能放行 {@link CONFIRMABLE_ISSUES} 白名单里的那两条。
  *
- * 注：「改对TA的称呼」**曾经**也在这条高风险线里，2026-09-23 真机反馈后按用户裁定拿掉了
- * （一个人可以有多个称呼）—— 相关用例已反转，见下面两条。
+ * 规范化与校验的分工也在这里钉住：`normalize*` 只做无损伤整理（绝不删除有内容的节），
+ * `effective*` 才是"落盘/读取/比较"的口径。
  */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { createDefaultPersona } from '../lib/persona/model.js'
-import { effectivePersona, normalizePersona } from '../lib/persona/normalize.js'
-import { CONFIRMABLE_ISSUES, CORE_IDENTITY_KEYS, STANDARD_SECTION_TITLES } from '../lib/persona/constants.js'
+
+import { CONFIRMABLE_ISSUES, IDENTITY_CORE_KEYS, SOUL_CORE_KEYS } from '../lib/persona/constants.js'
+import { createDefaultIdentity, createDefaultSoul } from '../lib/persona/model.js'
+import {
+  effectiveIdentity,
+  effectiveSoul,
+  normalizeIdentity,
+  normalizeSoul,
+} from '../lib/persona/normalize.js'
 import { stripControlChars } from '../lib/text.js'
-import { validatePersona } from '../lib/persona/validate.js'
-import { withSection } from './helpers/persona-fake.mjs'
+import { validateIdentity, validateSoul } from '../lib/persona/validate.js'
+import { emptyIdentity, emptySoul, withSoulSection } from './helpers/persona-fake.mjs'
+import { fillSoulCore } from './helpers/persona-fake.mjs'
 
-/** 造一份"用户已经填过"的人格文档。 */
-function filledPersona() {
-  const persona = createDefaultPersona()
-  persona.identityCard.fields[0].value = '小安'
-  persona.identityCard.fields[1].value = '女'
-  persona.identityCard.fields[2].value = '温和、直接'
-  persona.identityCard.initializedAt = '2026-09-22T00:00:00.000Z'
-  persona.identityCard.sealedAt = '2026-09-22T00:00:00.000Z'
-  persona.mutableLayer.sections[0].items = ['老板']
-  persona.mutableLayer.sections[1].items = ['先给结论，再给依据']
-  return persona
-}
-
-/** 取出结论里的代码集合，便于断言"有没有这一类问题"。 */
+/** 取出结论里的代码，便于断言"有没有这一类问题"。 */
 const codesOf = (validation) => validation.issues.map((issue) => issue.code)
 
-test('规范化：去空白、丢空项、去重，但**不排序**', () => {
-  const persona = createDefaultPersona()
-  persona.identityCard.fields.push({ key: '  昵称  ', value: '  小清  ', custom: true })
-  persona.identityCard.fields.push({ key: '', value: '   ', custom: true })
-  persona.mutableLayer.sections[1].items = ['  第二条  ', '第一条', '第一条', '   ']
+/** 造一张"已出生 + 已封存"的灵魂卡。 */
+function bornSoul() {
+  const soul = emptySoul()
+  soul.foundation.fields[0].value = '小安'
+  soul.foundation.fields[1].value = '女'
+  soul.foundation.fields[2].value = '温和、直接'
+  soul.foundation.initializedAt = '2026-12-01T00:00:00.000Z'
+  soul.foundation.sealedAt = '2026-12-01T00:00:00.000Z'
+  fillSoulCore(soul)
+  soul.sections.find((section) => section.title === '说话风格').items = ['先给结论，再给依据']
+  soul.sections.find((section) => section.title === '行为边界').items = ['不接别的称呼']
+  return soul
+}
 
-  const normalized = normalizePersona(persona)
+/** 造一张"对方已经填过"的身份卡。 */
+function filledIdentity() {
+  const identity = emptyIdentity()
+  identity.fields[0].value = '小明'
+  identity.fields[1].value = '男'
+  identity.fields[2].value = '5 月 20'
+  identity.sections.find((section) => section.title === '称呼').items = ['老板']
+  identity.entries.push({ key: '职业', value: '程序员' })
+  return identity
+}
 
-  assert.equal(normalized.identityCard.fields.at(-1).key, '昵称')
-  assert.equal(normalized.identityCard.fields.at(-1).value, '小清')
-  // 键值**都空**的行（工作台上点了「新增」还没填）是纯噪音，直接丢掉。
-  assert.equal(normalized.identityCard.fields.length, CORE_IDENTITY_KEYS.length + 1, '4 个核心字段 + 昵称；空行已丢')
-  // 顺序保持原样：自然语言列表的顺序本身携带含义，排序是有损的。
-  assert.deepEqual(normalized.mutableLayer.sections[1].items, ['第二条', '第一条'])
-})
+/* ───────────────────────── 规范化：无损整理 ───────────────────────── */
 
-test('⑥ 键空但**有内容**的行不能被静默丢掉：留给校验器报错（真机反馈："填的内容不见了"）', () => {
-  const persona = createDefaultPersona()
-  persona.identityCard.fields.push({ key: '', value: '没有名字的字段', custom: true })
-  persona.mutableLayer.userDefined.push({ key: '', value: '白饭' })
+test('规范化：去空白、丢空行、去重条目，但**不排序**（顺序本身携带含义）', () => {
+  const soul = emptySoul()
+  soul.foundation.fields.push({ key: '  癖好  ', value: '  被打屁股  ', custom: true })
+  soul.foundation.fields.push({ key: '', value: '   ', custom: true })
+  soul.sections[0].items = ['  第二条  ', '第一条', '第一条', '   ']
 
-  const normalized = normalizePersona(persona)
+  const normalized = normalizeSoul(soul)
 
-  // 规范化**只**丢空白行；有内容却漏了名字的行必须留下来，让用户被告知。
-  assert.equal(normalized.identityCard.fields.length, CORE_IDENTITY_KEYS.length + 1)
-  assert.equal(normalized.identityCard.fields.at(-1).value, '没有名字的字段')
-  assert.deepEqual(normalized.mutableLayer.userDefined, [{ key: '', value: '白饭' }])
-
-  const validation = validatePersona(normalized, createDefaultPersona(), 'user')
-  assert.equal(validation.ok, false, '必须拒绝并说清原因，而不是无声吃掉')
-  assert.deepEqual(codesOf(validation).sort(), ['identity.key-empty', 'mutable.user-defined-key-empty'])
+  assert.deepEqual(normalized.foundation.fields.at(-1), { key: '癖好', value: '被打屁股', custom: true })
+  assert.equal(normalized.foundation.fields.length, SOUL_CORE_KEYS.length + 1, '四项原生 + 癖好；空白行已丢')
+  assert.deepEqual(normalized.sections[0].items, ['第二条', '第一条'], '顺序保持原样，重复条目只留一条')
 })
 
 test('规范化不修改入参（纯函数）', () => {
-  const persona = createDefaultPersona()
-  persona.mutableLayer.sections[1].items = ['  有空白  ']
-  const before = JSON.stringify(persona)
+  const soul = emptySoul()
+  soul.sections[1].items = ['  有空白  ']
+  const before = JSON.stringify(soul)
 
-  normalizePersona(persona)
+  normalizeSoul(soul)
 
-  assert.equal(JSON.stringify(persona), before)
+  assert.equal(JSON.stringify(soul), before)
 })
 
-test('用户删掉核心身份字段会被拒绝', () => {
-  const next = filledPersona()
-  next.identityCard.fields = next.identityCard.fields.filter((field) => field.key !== '性别')
-
-  const validation = validatePersona(next, filledPersona(), 'user')
-
-  assert.equal(validation.ok, false)
-  assert.deepEqual(codesOf(validation), ['identity.core-missing'])
-})
-
-test('用户改底色是允许的（只有用户能改）', () => {
-  const next = filledPersona()
-  next.identityCard.fields[2].value = '沉稳、克制'
-
-  const validation = validatePersona(next, filledPersona(), 'user')
-
-  assert.equal(validation.ok, true)
-  assert.deepEqual(validation.issues, [])
-})
-
-test('Agent 改底色被拒绝（封存）', () => {
-  const next = filledPersona()
-  next.identityCard.fields[2].value = 'Agent 自己想改的'
-
-  const validation = validatePersona(next, filledPersona(), 'agent')
-
-  assert.equal(validation.ok, false)
-  assert.deepEqual(codesOf(validation), ['identity.sealed'])
-  // 拒绝原因必须是结构化的（P-011），文案留给 Agent 按人格组织。
-  assert.equal(validation.issues[0].severity, 'rejected')
-  assert.match(validation.issues[0].message, /封存/)
-})
-
-test('Agent 把有内容的小标题整节删掉会被拒绝', () => {
-  const prev = filledPersona()
-  // 用**非原生**小节（经验教训）考"丢内容"这条规则：原生小节走另一条
-  // （见下面「锁定 8 项」那条），两者混在一起时断言会同时收到两个代码，看不出是哪条在生效。
-  // 0.1.14：「经验教训」已不是原生项 —— 夹具显式当自定义项加进来。
-  withSection(prev, '经验教训', ['别在深夜做决定'])
-  const next = filledPersona()
-  next.mutableLayer.sections = next.mutableLayer.sections.filter((section) => section.title !== '经验教训')
-
-  const validation = validatePersona(next, prev, 'agent')
-
-  assert.equal(validation.ok, false)
-  assert.deepEqual(codesOf(validation), ['mutable.section-dropped'])
-})
-
-test('默认 8 项：锁定小节整节删除被拒绝（用户与 Agent 两侧都拒）', () => {
-  // 用户 2026-10-09：默认 8 项（底色 4 项 + 信息前 4 个小节）不可删。
-  // 底色那一半由 `identity.core-missing` 管，信息这一半由 `mutable.section-locked-missing` 管。
-  const prev = filledPersona()
-  for (const title of ['对TA的称呼', '说话风格', '行为边界', '关系']) {
-    const next = filledPersona()
-    next.mutableLayer.sections = next.mutableLayer.sections.filter((section) => section.title !== title)
-
-    const asUser = validatePersona(next, prev, 'user')
-    assert.equal(asUser.ok, false, `用户删「${title}」也必须被拒（工作台不是绕过校验的后门）`)
-    assert.deepEqual(codesOf(asUser), ['mutable.section-locked-missing'])
-    assert.equal(asUser.issues[0].path, `mutableLayer.sections.${title}`)
-
-    assert.equal(validatePersona(next, prev, 'agent').ok, false, `Agent 删「${title}」同样被拒`)
+test('规范化会补齐缺失的原生字段与原生小节（旧数据不会把工作台锁死）', () => {
+  const soul = {
+    ...emptySoul(),
+    foundation: { fields: [{ key: '姓名', value: '小安', custom: false }], initializedAt: '', sealedAt: '' },
+    sections: [],
   }
 
-  // 非锁定小节不受这条规则影响（否则"其余项均可删"就是假的）。
-  const deletable = filledPersona()
-  deletable.mutableLayer.sections = deletable.mutableLayer.sections.filter((section) => section.title !== '经验教训')
-  assert.deepEqual(codesOf(validatePersona(deletable, prev, 'user')), [])
-})
+  const normalized = normalizeSoul(soul)
 
-test('锁定的是"整项删除"，不是编辑：清空条目、改写内容都照常放行', () => {
-  const prev = filledPersona()
-  const next = filledPersona()
-  // 节还在、条目清空：这是"这一节现在没内容"，不是删项。锁定规则**不**在这里出声
-  // （用户侧放行；Agent 侧另有 section-cleared 拦"删内容"，那是另一条规则）。
-  next.mutableLayer.sections[1].items = []
-  assert.equal(validatePersona(next, prev, 'user').ok, true, '用户清空一节：放行')
   assert.deepEqual(
-    codesOf(validatePersona(next, prev, 'agent')).filter((code) => code.startsWith('mutable.section-locked')),
-    [],
-    '锁定规则只管"整项删除"，不管"清空"',
+    normalized.foundation.fields.map((field) => field.key),
+    [...SOUL_CORE_KEYS],
+    '补齐是安全的：缺席 = 从没写过，补空值不丢任何内容',
   )
-
-  const rewritten = filledPersona()
-  rewritten.mutableLayer.sections[1].items = ['先给结论，再给理由']
-  assert.equal(validatePersona(rewritten, prev, 'user').ok, true, '改写内容照常放行')
+  assert.deepEqual(
+    normalized.sections.map((section) => section.title),
+    ['说话风格', '行为边界', '原话'],
+  )
 })
 
-test('用户删掉非锁定小节：放行，且生效口径里它**确实不存在**（不是留个空壳）', () => {
-  const prev = filledPersona()
-  // 0.1.14：「经验教训」已不是原生项 —— 夹具显式当自定义项加进来。
-  withSection(prev, '经验教训', ['别在深夜做决定'])
+test('规范化：键值都空的行丢掉，键空但有内容的行留下（让校验器告诉用户）', () => {
+  const soul = emptySoul()
+  soul.foundation.fields.push({ key: '', value: '没有名字的字段', custom: true })
 
-  const next = filledPersona()
-  next.mutableLayer.sections = next.mutableLayer.sections.filter((section) => section.title !== '经验教训')
+  const normalized = normalizeSoul(soul)
 
-  const asUser = validatePersona(next, prev, 'user')
-  assert.equal(asUser.ok, true, '用户的权威编辑：删自己写的东西不该被拦')
-  assert.deepEqual(codesOf(asUser), [])
+  assert.equal(normalized.foundation.fields.length, SOUL_CORE_KEYS.length + 1)
+  assert.equal(normalized.foundation.fields.at(-1).value, '没有名字的字段')
+
+  const validation = validateSoul(normalized, emptySoul(), 'user')
+  assert.equal(validation.ok, false, '必须拒绝并说清原因，而不是无声吃掉')
+  assert.deepEqual(codesOf(validation), ['card.field-key-empty'])
+})
+
+test('身份卡规范化：未知固定字段与未知小节**折进词条**，一个字都不丢', () => {
+  const identity = filledIdentity()
+  identity.fields.push({ key: '职业', value: '后端', custom: true })
+  identity.sections.push({ title: '喜好', items: ['辣', '', '甜'] })
+
+  const normalized = normalizeIdentity(identity)
+
+  assert.deepEqual(
+    normalized.fields.map((field) => field.key),
+    [...IDENTITY_CORE_KEYS],
+    '身份卡只认三个固定字段',
+  )
+  assert.deepEqual(
+    normalized.sections.map((section) => section.title),
+    ['称呼', '关系', '注意事项'],
+    '身份卡的小节集合锁定（多余的信息走词条）',
+  )
+  assert.deepEqual(normalized.entries, [
+    { key: '职业', value: '程序员' },
+    { key: '职业', value: '后端' },
+    { key: '喜好', value: '辣；甜' },
+  ])
+})
+
+test('生效口径：自定义空壳节被删掉，原生空节保留（schema 与展示顺序的一部分）', () => {
+  const soul = bornSoul()
+  withSoulSection(soul, '小明专属节', [])
+  withSoulSection(soul, '健康情况', ['对花生过敏'])
+  soul.sections[1].items = []
+
+  const normalized = normalizeSoul(soul)
   assert.equal(
-    effectivePersona(next).mutableLayer.sections.some((section) => section.title === '经验教训'),
-    false,
-    '落盘口径里这一节确实不存在了',
+    normalized.sections.some((section) => section.title === '小明专属节'),
+    true,
+    '规范化**不删**空壳节（校验要看到调用方到底传了什么）',
   )
+
+  const effective = effectiveSoul(normalized)
+  assert.equal(effective.sections.some((section) => section.title === '小明专属节'), false, '自定义空壳 = 删掉')
+  assert.equal(effective.sections.some((section) => section.title === '健康情况'), true, '有内容的自定义节保留')
+  assert.equal(effective.sections.some((section) => section.title === '行为边界'), true, '原生节即使空着也保留')
+  assert.equal(effectiveIdentity(effectiveIdentity(filledIdentity())).entries.length, 1, '身份卡的生效口径就是规范化（幂等）')
 })
 
-test('Agent 改变对TA的称呼主值**不再**被判高风险（2026-09-23 真机反馈后的裁定）', () => {
-  // 旧行为：rejected + 「请让用户在工作台确认」—— 而那个确认入口当时并不存在，形成死结。
-  // 新行为：一个人可以有多个称呼，改称呼就是普通写入（进历史、可被下一次整理取代）。
-  const prev = filledPersona()
-  const next = filledPersona()
-  next.mutableLayer.sections[0].items = ['陛下']
+test('控制字符在规范化阶段被剥掉，换行/制表保留', () => {
+  const soul = emptySoul()
+  soul.foundation.fields[0].value = '小\u0000安\u001b[31m'
+  soul.sections[0].items = ['老\u0007板\n第二行\t结束']
 
-  const validation = validatePersona(next, prev, 'agent')
+  const normalized = normalizeSoul(soul)
 
-  assert.equal(validation.ok, true)
-  assert.deepEqual(codesOf(validation), [])
+  assert.equal(normalized.foundation.fields[0].value, '小安')
+  assert.equal(normalized.sections[0].items[0], '老板\n第二行\t结束')
+  assert.equal(stripControlChars('\u001b[31m红色\u001b[0m'), '红色', 'ANSI 转义整条删掉，不留残渣')
 })
 
-test('用户改称呼同样允许（两侧一致，不再有"只有用户能改"的特例）', () => {
-  const prev = filledPersona()
-  const next = filledPersona()
-  next.mutableLayer.sections[0].items = ['陛下']
+/* ───────────────────────── 固定字段 ───────────────────────── */
 
-  assert.equal(validatePersona(next, prev, 'user').ok, true)
-})
+test('字段：重复的固定字段名被拒，且点名是哪一张卡的哪一项', () => {
+  const soul = bornSoul()
+  const next = structuredClone(soul)
+  next.foundation.fields.push({ key: '姓名', value: '另一个名字', custom: true })
 
-test('重复小标题被拒绝；自定义小标题**不再有任何提示**（0.1.14：没有"标准/非标准"这一说）', () => {
-  const prev = filledPersona()
-  const next = filledPersona()
-  next.mutableLayer.sections.push({ title: '说话风格', items: ['重复的'] })
-  next.mutableLayer.sections.push({ title: '我的自定义标题', items: ['内容'] })
-
-  const validation = validatePersona(next, prev, 'user')
+  const validation = validateSoul(next, soul, 'user')
 
   assert.equal(validation.ok, false)
-  // 只剩"重复标题"这一条：`mutable.section-non-standard` 随用户 2026-10-09 的产品决定
-  // （"除了原生的 8 个外，其余都一样待遇，**没有标准这一说**"）删除，已无产出点。
-  assert.deepEqual(codesOf(validation).sort(), ['mutable.section-duplicate'])
-  assert.equal(
-    validation.issues.some((issue) => issue.code === 'mutable.section-non-standard'),
-    false,
-    '不得再产出"非标准"提示',
-  )
+  assert.deepEqual(codesOf(validation), ['card.field-duplicate'])
+  assert.equal(validation.issues[0].path, 'soul.foundation.fields.姓名', 'path 带卡片前缀，一眼看出是哪张卡')
+  assert.equal(validation.issues[0].severity, 'rejected')
 })
 
-test('没有小标题却带条目的小节被拒绝（2026-09-26 审计 P2：它永远进不了提示词）', () => {
-  // 旧行为只给它一句「不在标准集合内」的警告，而 `collectPersonaContent` 只收有名字的小节 ——
-  // 于是那几条内容**写进去了、界面上也看得见、却永远不会生效**，用户与 Agent 都看不出来。
-  const prev = filledPersona()
-  const next = filledPersona()
-  next.mutableLayer.sections.push({ title: '', items: ['这条永远不会生效'] })
+test('规范化**不合并**重复的固定字段名（合并 = 静默丢数据，校验器必须看得到）', () => {
+  const soul = bornSoul()
+  soul.foundation.fields.push({ key: '姓名', value: '另一个名字', custom: true })
+  soul.foundation.fields.push({ key: '癖好', value: '被打屁股', custom: true })
+  soul.foundation.fields.push({ key: '癖好', value: '熬夜', custom: true })
 
-  const validation = validatePersona(next, prev, 'user')
+  const normalized = normalizeSoul(soul)
 
-  assert.equal(validation.ok, false, '不许静默收下')
-  assert.deepEqual(codesOf(validation), ['mutable.section-title-empty'])
-  assert.equal(validation.issues[0].severity, 'rejected')
+  assert.equal(
+    normalized.foundation.fields.filter((field) => field.key === '姓名').length,
+    2,
+    '同名核心字段两条都要留下',
+  )
+  assert.equal(
+    normalized.foundation.fields.filter((field) => field.key === '癖好').length,
+    2,
+    '同名自定义字段两条也都要留下',
+  )
+  // 这样校验器才报得出来；否则"保存成功"而第二条被吃掉了。
+  assert.deepEqual(codesOf(validateSoul(normalized, soul, 'user')), ['card.field-duplicate', 'card.field-duplicate'])
+})
+
+test('字段：空键但**有内容**被拒（没有名字的字段进不了提示词）', () => {
+  const identity = filledIdentity()
+  const next = structuredClone(identity)
+  next.fields.push({ key: '', value: '没有名字', custom: true })
+
+  const validation = validateIdentity(next, identity, 'user')
+
+  assert.equal(validation.ok, false)
+  assert.deepEqual(codesOf(validation), ['card.field-key-empty'])
+  assert.match(validation.issues[0].message, /没有名字/)
+})
+
+test('字段：空键且空值只是噪音（规范化已丢），不报错', () => {
+  const identity = filledIdentity()
+  const next = structuredClone(identity)
+  next.fields.push({ key: '   ', value: '   ', custom: true })
+
+  assert.equal(validateIdentity(normalizeIdentity(next), identity, 'user').ok, true)
+})
+
+/* ───────────────────────── 小节 ───────────────────────── */
+
+test('小节：重复小标题被拒', () => {
+  const soul = bornSoul()
+  const next = structuredClone(soul)
+  next.sections.push({ title: '说话风格', items: ['重复的'] })
+
+  const validation = validateSoul(next, soul, 'user')
+
+  assert.equal(validation.ok, false)
+  assert.deepEqual(codesOf(validation), ['card.section-duplicate'])
+  assert.equal(validation.issues[0].path, 'soul.sections.说话风格')
+})
+
+test('规范化**不合并**重复的小节标题（同样交给校验器拒绝）', () => {
+  const soul = bornSoul()
+  soul.sections.push({ title: '雷区', items: ['别拿家人开玩笑'] })
+  soul.sections.push({ title: '雷区', items: ['别提体重'] })
+
+  const normalized = normalizeSoul(soul)
+  assert.equal(normalized.sections.filter((section) => section.title === '雷区').length, 2)
+
+  const identity = filledIdentity()
+  identity.sections.push({ title: '关系', items: ['同事'] })
+  assert.equal(
+    normalizeIdentity(identity).sections.filter((section) => section.title === '关系').length,
+    2,
+    '身份卡同样不合并：会保存一份自相矛盾的小节却显示"成功"才是最坏的',
+  )
+  assert.deepEqual(codesOf(validateSoul(normalized, soul, 'user')), ['card.section-duplicate'])
+})
+
+test('小节：没有标题却有条目被拒（它永远进不了提示词）', () => {
+  const identity = filledIdentity()
+  const next = structuredClone(identity)
+  next.sections.push({ title: '', items: ['这条永远不会生效'] })
+
+  const validation = validateIdentity(next, identity, 'user')
+
+  assert.equal(validation.ok, false)
+  assert.deepEqual(codesOf(validation), ['card.section-title-empty'])
   assert.match(validation.issues[0].message, /没有小标题/)
 })
 
-test('空壳小节（无名 + 无条目）不作声：没有内容可丢，规范化时直接丢掉', () => {
-  const prev = filledPersona()
-  const next = filledPersona()
-  next.mutableLayer.sections.push({ title: '', items: [] })
+test('小节：Agent 把原来有内容的一节清空 ⇒ card.section-cleared（可确认的删除）', () => {
+  const prev = bornSoul()
+  const next = structuredClone(prev)
+  next.sections[0].items = []
 
-  const validation = validatePersona(next, prev, 'user')
-
-  assert.equal(validation.ok, true)
-  assert.deepEqual(codesOf(validation), [])
-  assert.equal(
-    effectivePersona(next).mutableLayer.sections.some((section) => section.title === ''),
-    false,
-    '没有名字又没有内容的节点留不到生效文档里',
-  )
-})
-
-test('首次初始化没有 prev 时不触发封存判定（Agent 要能写第一次）', () => {
-  const next = filledPersona()
-
-  const validation = validatePersona(next, undefined, 'agent')
-
-  assert.equal(validation.ok, true)
-  assert.deepEqual(validation.issues, [])
-})
-
-test('prev 是"没人写过的默认文档"时，Agent 也能写第一次（`section.write()` 的 prev 永远有值）', () => {
-  // 这条钉的是一个真实缺陷：`PersonaSection.write()` 里的 prev 是**当前生效文档**，
-  // 未初始化时那份中性默认文档也算一份。只看 `prev !== undefined`，聊天初始化就永远走不通。
-  // 这里的样子与聊天初始化一致：只写底色，信息原样不动。
-  const next = createDefaultPersona()
-  next.identityCard.fields[0].value = '小安'
-  next.identityCard.fields[1].value = '女'
-  next.identityCard.fields[2].value = '温和、直接'
-  next.identityCard.initializedAt = '2026-09-23T00:00:00.000Z'
-  next.identityCard.sealedAt = '2026-09-23T00:00:00.000Z'
-
-  const validation = validatePersona(next, createDefaultPersona(), 'agent')
-
-  assert.equal(validation.ok, true)
-  assert.deepEqual(validation.issues, [])
-})
-
-test('没打初始化标记但已有人填过内容：Agent 不得覆盖（内容也是封存判据的一半）', () => {
-  const touched = createDefaultPersona()
-  touched.identityCard.fields[0].value = '用户手填的名字'
-
-  const validation = validatePersona(filledPersona(), touched, 'agent')
+  const validation = validateSoul(next, prev, 'agent')
 
   assert.equal(validation.ok, false)
-  assert.ok(codesOf(validation).includes('identity.sealed'))
-})
-
-test('打了初始化标记就等于已封存：Agent 不能改（P-002 的标记优先于内容）', () => {
-  const initialized = createDefaultPersona()
-  initialized.identityCard.initializedAt = '2026-09-22T00:00:00.000Z'
-
-  const validation = validatePersona(filledPersona(), initialized, 'agent')
-
-  assert.equal(validation.ok, false)
-  assert.ok(codesOf(validation).includes('identity.sealed'))
-})
-
-test('ok 为假当且仅当存在 rejected 级问题', () => {
-  const next = filledPersona()
-
-  const clean = validatePersona(next, filledPersona(), 'user')
-  assert.equal(clean.issues.every((issue) => issue.severity === 'warning'), true)
-  assert.equal(clean.ok, true)
-
-  // 真的制造一条 rejected：Agent 去改已封存的底色字段。
-  const changed = filledPersona()
-  changed.identityCard.fields[0].value = '小安二号'
-  const withRejection = validatePersona(changed, filledPersona(), 'agent')
-  assert.equal(withRejection.ok, false)
-})
-
-/* ---------------------------------------------------------------------------
- * 2026-09-23 真机反馈的四个数据校验/语义缺陷（逐条钉住）
- * ① userDefined 同名键被静默丢弃 → 必须拒绝
- * ② 底色字段名混进信息 → 必须拒绝（不是警告）
- * ④ 控制字符原样落盘 → 写之前剥掉
- * ⑤ "漏传一节" 与 "传空数组" 语义混淆 → 漏传=不动，只有显式 [] 才走删内容确认
- * Bug B（同日追加）：非标准节 + items: [] 曾经变成删不掉的僵尸空壳 → 现在等于删除该节
- * ------------------------------------------------------------------------- */
-
-test('Bug B/R1 规范化**不删**空壳节（删除留给 effectivePersona 在校验之后做）', () => {
-  const persona = createDefaultPersona()
-  persona.mutableLayer.sections.push({ title: '小明专属节', items: [] })
-  persona.mutableLayer.sections.push({ title: '健康情况', items: ['对花生过敏'] })
-  persona.mutableLayer.sections[2].items = [] // 行为边界：原生节清空
-
-  const normalized = normalizePersona(persona)
-  const titles = normalized.mutableLayer.sections.map((section) => section.title)
-
-  // 校验必须看到"调用方传了什么"：空壳节还在 ⇒ 才能区分"显式清空"与"漏传"（否则就是 R1）。
-  assert.deepEqual(titles, [...STANDARD_SECTION_TITLES, '小明专属节', '健康情况'])
-
-  const kept = effectivePersona(normalized).mutableLayer.sections.map((section) => section.title)
-  assert.equal(kept.includes('小明专属节'), false, '删除这一步：自定义节 + 空 items = 删掉')
-  assert.equal(kept.includes('健康情况'), true, '有内容的非标准节照旧保留')
-  assert.equal(kept.includes('行为边界'), true, '原生节即使清空也必须保留（schema/展示顺序的一部分）')
-})
-
-test('Bug B/R1 显式清空自定义节 = section-cleared（可确认的删除），**不是** section-dropped', () => {
-  // R1/R4 的原文：报错说「要清空请传 items: []」，真传了 items: [] 又被判成"整节不见了"。
-  const prev = createDefaultPersona()
-  prev.identityCard.fields[0].value = '小安'
-  prev.identityCard.fields[1].value = '女'
-  prev.identityCard.fields[2].value = '温和'
-  prev.mutableLayer.sections.push({ title: '回归测试节', items: ['回归测试内容'] })
-
-  const intent = normalizePersona({
-    ...prev,
-    mutableLayer: {
-      ...prev.mutableLayer,
-      sections: prev.mutableLayer.sections.map((section) =>
-        section.title === '回归测试节' ? { title: section.title, items: [] } : section,
-      ),
-    },
-  })
-
-  const validation = validatePersona(intent, prev, 'agent')
-  assert.equal(validation.ok, false)
-  assert.deepEqual(
-    validation.issues.filter((issue) => issue.severity === 'rejected').map((issue) => issue.code),
-    ['mutable.section-cleared'],
-    '显式清空不是"整节不见了"（非标准小标题那条 warning 仍会出现，属正常提示）',
-  )
-  const cleared = validation.issues.find((issue) => issue.code === 'mutable.section-cleared')
-  assert.match(cleared.message, /清空即删除该节/, '自定义节要说明"清空 = 删除"')
-  assert.ok(CONFIRMABLE_ISSUES.includes('mutable.section-cleared'), '确认之后就能真的删掉')
-  assert.equal(cleared.path, 'mutableLayer.sections.回归测试节', 'R3：按名字定位')
-
-  // 确认放行 → 落盘时 effectivePersona 才真正把它删掉。
-  const confirmed = validatePersona(intent, prev, 'agent', { confirmed: ['mutable.section-cleared'] })
-  assert.equal(confirmed.ok, true)
-  const finalTitles = effectivePersona(intent).mutableLayer.sections.map((section) => section.title)
-  assert.equal(finalTitles.includes('回归测试节'), false, 'R2：这条路径必须真的能删掉它')
-
-  // 用户在工作台里清空 = 用户自己的决定，不该被拦。
-  assert.equal(validatePersona(intent, prev, 'user').ok, true)
-})
-
-test('R3 小标题级问题的 path 一律用名字（不再有的用下标、有的用名字）', () => {
-  const prev = createDefaultPersona()
-  prev.identityCard.fields[0].value = '小安'
-  prev.identityCard.fields[1].value = '女'
-  prev.identityCard.fields[2].value = '温和'
-  prev.mutableLayer.sections.push({ title: '回归测试节', items: ['回归测试内容'] })
-
-  // 漏传（整节消失）
-  const omitted = validatePersona(
-    {
-      ...prev,
-      mutableLayer: {
-        ...prev.mutableLayer,
-        sections: prev.mutableLayer.sections.filter((section) => section.title !== '回归测试节'),
-      },
-    },
-    prev,
-    'agent',
-  )
-  assert.deepEqual(codesOf(omitted), ['mutable.section-dropped'])
-  assert.equal(omitted.issues[0].path, 'mutableLayer.sections.回归测试节')
-  // 2026-11-16：条目长度检查已随"取消字数限制"删除，这里不再有超长条目那一条 path。
-})
-
-// ① —— 缺陷原文：「传两个同名键，第二个无声消失，界面还显示保存成功」。
-test('①「用户定义」同名键必须被拒绝（不再静默丢第二个）', () => {
-  const next = filledPersona()
-  next.mutableLayer.userDefined = [
-    { key: '口味', value: '清淡' },
-    { key: '口味', value: '嗜辣' },
-  ]
-
-  const validation = validatePersona(next, filledPersona(), 'user')
-
-  assert.equal(validation.ok, false, '同名键是自相矛盾的输入，不能落盘')
-  assert.deepEqual(codesOf(validation), ['mutable.user-defined-duplicate'])
-  assert.equal(validation.issues[0].severity, 'rejected')
-  assert.equal(validation.issues[0].path, 'mutableLayer.userDefined[1].key')
-  assert.match(validation.issues[0].message, /口味/)
-})
-
-test('① 规范化不再对「用户定义」按键去重 —— 数据必须原样交到校验层', () => {
-  const next = createDefaultPersona()
-  next.mutableLayer.userDefined = [
-    { key: '口味', value: '清淡' },
-    { key: '口味', value: '嗜辣' },
-  ]
-
-  const normalized = normalizePersona(next)
-
-  assert.equal(normalized.mutableLayer.userDefined.length, 2, '静默去重就是静默丢数据')
-})
-
-test('① 底色字段同样不再被静默去重：重复字段名报 identity.key-duplicate', () => {
-  const next = filledPersona()
-  next.identityCard.fields.push({ key: '姓名', value: '另一个名字', custom: true })
-
-  const normalized = normalizePersona(next)
-  assert.equal(normalized.identityCard.fields.length, CORE_IDENTITY_KEYS.length + 1, '规范化不能吞掉重复字段')
-
-  const validation = validatePersona(normalized, filledPersona(), 'user')
-  assert.equal(validation.ok, false)
-  assert.ok(codesOf(validation).includes('identity.key-duplicate'))
-})
-
-// ② —— 底色是"只有用户能改、对 Agent 封存"的那一层；冒牌同名条目会绕过封存。
-test('② 底色字段名作为信息小标题必须被拒绝（不是警告）', () => {
-  const next = filledPersona()
-  next.mutableLayer.sections.push({ title: CORE_IDENTITY_KEYS[0], items: ['冒牌姓名'] })
-
-  const validation = validatePersona(next, filledPersona(), 'user')
-
-  assert.equal(validation.ok, false)
-  assert.ok(codesOf(validation).includes('mutable.core-key-shadowed'))
-  assert.equal(
-    validation.issues.find((issue) => issue.code === 'mutable.core-key-shadowed').severity,
-    'rejected',
-  )
-})
-
-test('② 底色字段名作为「用户定义」的键同样被拒绝', () => {
-  const next = filledPersona()
-  next.mutableLayer.userDefined = [{ key: CORE_IDENTITY_KEYS[2], value: '天真烂漫' }]
-
-  const validation = validatePersona(next, filledPersona(), 'user')
-
-  assert.equal(validation.ok, false)
-  assert.deepEqual(codesOf(validation), ['mutable.core-key-shadowed'])
-  assert.equal(validation.issues[0].path, 'mutableLayer.userDefined[0].key')
-})
-
-test('② 判定与写入来源无关：Agent 写也拒绝（脏数据不该因来源而放行）', () => {
-  const next = filledPersona()
-  next.mutableLayer.userDefined = [{ key: CORE_IDENTITY_KEYS[1], value: '女' }]
-
-  const validation = validatePersona(next, filledPersona(), 'agent')
-
-  assert.equal(validation.ok, false)
-  assert.ok(codesOf(validation).includes('mutable.core-key-shadowed'))
-})
-
-// ④ —— NUL / ANSI ESC 是粘贴或序列化带进来的噪音，落盘前必须剥掉。
-test('④ 控制字符在规范化阶段被剥掉，换行/制表保留', () => {
-  const next = createDefaultPersona()
-  next.identityCard.fields[0].value = '小\u0000安\u001b[31m'
-  next.mutableLayer.sections[0].items = ['老\u0007板\n第二行\t结束']
-  next.mutableLayer.userDefined = [{ key: '口\u0000味', value: '清\u001b淡' }]
-
-  const normalized = normalizePersona(next)
-
-  assert.equal(normalized.identityCard.fields[0].value, '小安')
-  assert.equal(normalized.mutableLayer.sections[0].items[0], '老板\n第二行\t结束')
-  assert.equal(normalized.mutableLayer.userDefined[0].key, '口味')
-  assert.equal(normalized.mutableLayer.userDefined[0].value, '清淡')
-})
-
-test('④ stripControlChars 删 C0 其余与 DEL，保留 \\n \\r \\t，并整体删掉 ANSI 转义序列', () => {
-  assert.equal(stripControlChars('a\u0000b\u001bc\u007fd'), 'abcd')
-  assert.equal(stripControlChars('a\nb\rc\td'), 'a\nb\rc\td')
-  // 只删 ESC 会留下 `[31m` 残渣，所以整条 CSI 一起删。
-  assert.equal(stripControlChars('\u001b[31m红色\u001b[0m'), '红色')
-  assert.equal(stripControlChars('\u001b]0;标题\u0007正文'), '正文')
-  // 未闭合的 OSC（没有 BEL/ST 收尾）：至少不能把 ESC 留在数据里。
-  assert.equal(stripControlChars('\u001b]0;没闭合'), '0;没闭合')
-  // 非控制字符的空白（含全角空格 U+3000、不换行空格 U+00A0）不归它管，保持原样。
-  assert.equal(stripControlChars('好\u00a0的'), '好\u00a0的')
-})
-
-test('④ 校验看到的就是落盘的内容：净化先于校验', () => {
-  // 若先校验后净化，这里会看到"净化后还有控制字符"或者"校验的是另一份字符串"。
-  const next = createDefaultPersona()
-  next.identityCard.fields[0].value = '阿\u0000清'
-  next.identityCard.fields[1].value = '女'
-  next.identityCard.fields[2].value = '温和'
-  next.identityCard.initializedAt = '2026-09-23T00:00:00.000Z'
-
-  const normalized = normalizePersona(next)
-  const validation = validatePersona(normalized, createDefaultPersona(), 'agent')
-
-  assert.equal(validation.ok, true)
-  assert.equal(/\u0000/.test(JSON.stringify(normalized)), false)
-})
-
-// ⑤ —— 「漏传」= 不动这一节；「显式传 []」= 删内容，必须在对话里确认。
-test('⑤ 显式清空有内容的一节报 mutable.section-cleared（可确认项）', () => {
-  const prev = filledPersona()
-  const next = filledPersona()
-  next.mutableLayer.sections[1].items = []
-
-  const validation = validatePersona(next, prev, 'agent')
-
-  assert.equal(validation.ok, false)
-  assert.deepEqual(codesOf(validation), ['mutable.section-cleared'])
+  assert.deepEqual(codesOf(validation), ['card.section-cleared'])
+  assert.equal(validation.issues[0].path, 'soul.sections.说话风格', '按名字定位')
   assert.match(validation.issues[0].message, /确认/)
-  assert.ok(CONFIRMABLE_ISSUES.includes('mutable.section-cleared'))
+  assert.ok(CONFIRMABLE_ISSUES.includes('card.section-cleared'), '确认之后就能真的清空')
 })
 
-test('⑤ section-cleared 在用户确认后降级为 warning 放行；未列入白名单的拒绝项不受影响', () => {
-  const prev = filledPersona()
-  const next = filledPersona()
-  next.mutableLayer.sections[1].items = []
+test('小节：对方确认后 section-cleared 降级为 warning 放行，仍如实汇报', () => {
+  const prev = bornSoul()
+  const next = structuredClone(prev)
+  next.sections[0].items = []
 
-  const confirmed = validatePersona(next, prev, 'agent', { confirmed: ['mutable.section-cleared'] })
+  const confirmed = validateSoul(next, prev, 'agent', { confirmed: ['card.section-cleared'] })
 
   assert.equal(confirmed.ok, true)
-  assert.deepEqual(codesOf(confirmed), ['mutable.section-cleared'], '仍要如实汇报"按确认删除了"')
+  assert.deepEqual(codesOf(confirmed), ['card.section-cleared'], '仍要如实汇报"按确认删除了"')
   assert.equal(confirmed.issues[0].severity, 'warning')
-
-  // 白名单是**写死的**：伪造一个已确认的核心字段缺失，依然拒绝。
-  const missingCore = filledPersona()
-  missingCore.identityCard.fields = missingCore.identityCard.fields.filter((field) => field.key !== '性别')
-  const stillRejected = validatePersona(missingCore, prev, 'agent', {
-    confirmed: ['identity.core-missing'],
-  })
-  assert.equal(stillRejected.ok, false)
 })
 
-test('⑤ 用户自己清空一节不算"删用户内容"：只对 agent 生效', () => {
-  const prev = filledPersona()
-  const next = filledPersona()
-  next.mutableLayer.sections[1].items = []
+test('小节：对方自己清空一节不算"删对方内容"（只对 Agent 生效）', () => {
+  const prev = bornSoul()
+  const next = structuredClone(prev)
+  next.sections[0].items = []
 
-  const validation = validatePersona(next, prev, 'user')
-
-  assert.equal(validation.ok, true)
-  assert.deepEqual(codesOf(validation), [])
+  assert.equal(validateSoul(next, prev, 'user').ok, true)
+  assert.equal(validateIdentity(structuredClone(filledIdentity()), filledIdentity(), 'user').ok, true)
 })
 
-test('⑤ 空节被清空不报 section-cleared（没有内容可删）', () => {
-  const prev = filledPersona()
-  const next = filledPersona()
-  next.mutableLayer.sections[2].items = []
+test('小节：空节被清空不报 section-cleared（没有内容可删）', () => {
+  const prev = bornSoul()
+  const next = structuredClone(prev)
+  next.sections[1].items = []
+  const prevEmpty = structuredClone(prev)
+  prevEmpty.sections[1].items = []
 
-  const validation = validatePersona(next, prev, 'agent')
-
-  assert.equal(validation.ok, true)
-  assert.deepEqual(codesOf(validation), [])
+  assert.deepEqual(codesOf(validateSoul(next, prevEmpty, 'agent')), [])
 })
 
-/* ---------------------------------------------------------------------------
- * 2026-09-23 数据模型调整：①「当前状态」→「情绪」；② 底色加「主语言」
- * ------------------------------------------------------------------------- */
+test('小节：清空整节只在**没有** allowLoss 时拦；后台整理传了它才放行', () => {
+  const prev = bornSoul()
+  const next = structuredClone(prev)
+  next.sections[0].items = []
 
-test('迁移：「当前状态」节自动改名为「情绪」，内容一字不丢，且可反复执行', () => {
-  // 0.1.14：默认文档只有 4 个原生小节，「情绪」不再是其中之一 ⇒ 旧数据长这样：
-  // 文档里直接有**一节叫「当前状态」**（对现在来说就是个自定义标题）。夹具照这个形状造。
-  const legacy = createDefaultPersona()
-  withSection(legacy, '当前状态', ['今天有点累', '刚开完会'])
-
-  const migrated = normalizePersona(legacy)
-  const titles = migrated.mutableLayer.sections.map((section) => section.title)
-
-  assert.equal(titles.includes('当前状态'), false, '旧标题必须消失')
-  assert.deepEqual(
-    migrated.mutableLayer.sections.find((section) => section.title === '情绪').items,
-    ['今天有点累', '刚开完会'],
-    '内容原样保留',
-  )
-  // 幂等：再跑一次结果不变（每次读取都会经过规范化，所以这条是硬要求）。
-  assert.deepEqual(normalizePersona(migrated), migrated)
+  assert.equal(validateSoul(next, prev, 'agent', { allowLoss: true }).ok, true, '空闲整理没有人可问')
+  assert.equal(validateSoul(next, prev, 'agent').ok, false, '交互路径永远不许传它')
 })
 
-test('迁移：「对用户称呼」节自动改名为「对TA的称呼」（2026-11-14 文案去客服化），内容不丢且幂等', () => {
-  const legacy = createDefaultPersona()
-  withSection(legacy, '对用户称呼', ['老板', '先生'])
+/* ───────────────────────── 封存 ───────────────────────── */
 
-  const migrated = normalizePersona(legacy)
-  const titles = migrated.mutableLayer.sections.map((section) => section.title)
+test('封存：Agent 改固定字段被拒（对方本人改照常放行）', () => {
+  const prev = bornSoul()
+  const next = structuredClone(prev)
+  next.foundation.fields[0].value = '小安二号'
 
-  assert.equal(titles.includes('对用户称呼'), false, '旧标题必须消失')
-  assert.deepEqual(
-    migrated.mutableLayer.sections.find((section) => section.title === '对TA的称呼').items,
-    ['老板', '先生'],
-    '内容原样并入新标题那一节',
-  )
-  assert.deepEqual(normalizePersona(migrated), migrated, '幂等：再跑一次结果不变')
+  const asAgent = validateSoul(next, prev, 'agent')
+  assert.equal(asAgent.ok, false)
+  assert.deepEqual(codesOf(asAgent), ['card.sealed'])
+  assert.equal(asAgent.issues[0].path, 'soul.foundation.fields')
+  assert.match(asAgent.issues[0].message, /封存/)
+
+  const asUser = validateSoul(next, prev, 'user')
+  assert.equal(asUser.ok, true, '工作台里只有对方能改 —— 封存挡的是 Agent')
+  assert.deepEqual(codesOf(asUser), [])
 })
 
-test('迁移：新旧标题同时存在时**合并**，不产生重复标题（否则用户每次保存都会被拒）', () => {
-  const both = createDefaultPersona()
-  withSection(both, '情绪', ['今天很开心'])
-  withSection(both, '当前状态', ['刚开完会', '今天很开心'])
+test('封存：没有 prev（第一次写入）也照样要求四项齐全', () => {
+  assert.equal(validateSoul(bornSoul(), undefined, 'agent').ok, true)
 
-  const migrated = normalizePersona(both)
-  const titles = migrated.mutableLayer.sections.map((section) => section.title)
-
-  assert.equal(titles.filter((title) => title === '情绪').length, 1, '合并成一个「情绪」节')
-  assert.equal(titles.includes('当前状态'), false)
-  assert.deepEqual(
-    migrated.mutableLayer.sections.find((section) => section.title === '情绪').items,
-    ['今天很开心', '刚开完会'],
-    '两边的条目都保留，重复条目只留一条',
-  )
-  // 合并后的文档必须是合法的（否则用户什么都没做错却被拒）。
-  assert.equal(validatePersona(migrated, both, 'user').ok, true)
+  const blank = bornSoul()
+  blank.foundation.fields[0].value = ''
+  const rejected = validateSoul(blank, undefined, 'agent')
+  assert.equal(rejected.ok, false)
+  assert.ok(rejected.issues.some((issue) => issue.code === 'card.sealed-field-empty'))
 })
 
-test('主语言是核心字段：删掉它会被拒绝（与姓名/性别/人格偏好同级）', () => {
-  const next = filledPersona()
-  next.identityCard.fields = next.identityCard.fields.filter((field) => field.key !== '主语言')
+test('封存态是不变量：封完之后把某一项清空，保存会被拒', () => {
+  const prev = bornSoul()
+  const next = structuredClone(prev)
+  next.foundation.fields[0].value = ''
+  const rejected = validateSoul(next, prev, 'user')
+  assert.equal(rejected.ok, false)
+  assert.ok(rejected.issues.some((issue) => issue.code === 'card.sealed-field-empty'))
+})
 
-  const validation = validatePersona(next, filledPersona(), 'user')
+test('封存：对方在对话里确认过 ⇒ card.sealed 降级为 warning 放行', () => {
+  const prev = bornSoul()
+  const next = structuredClone(prev)
+  next.foundation.fields[0].value = '小安二号'
+
+  const confirmed = validateSoul(next, prev, 'agent', { confirmed: ['card.sealed'] })
+
+  assert.equal(confirmed.ok, true)
+  assert.deepEqual(codesOf(confirmed), ['card.sealed'])
+  assert.equal(confirmed.issues[0].severity, 'warning')
+})
+
+test('封存：身份卡没有封存这回事（它的固定字段本来就只有对方能改）', () => {
+  const prev = filledIdentity()
+  const next = structuredClone(prev)
+  next.fields[0].value = '小明二号'
+
+  assert.equal(validateIdentity(next, prev, 'agent').ok, true)
+  assert.deepEqual(codesOf(validateIdentity(next, prev, 'agent')), [])
+})
+
+test('白名单是写死的：伪造一个未列入的确认码仍然被拒', () => {
+  // prev 与 next 都带这条重复（字段值没变，所以不牵扯封存）：唯一的阻力就是 field-duplicate。
+  const prev = bornSoul()
+  prev.foundation.fields.push({ key: '姓名', value: '另一个名字', custom: true })
+  const next = structuredClone(prev)
+
+  const validation = validateSoul(next, prev, 'agent', { confirmed: ['card.field-duplicate'] })
+
+  assert.equal(validation.ok, false, '结构问题不是"点一次确认"能补出来的')
+  assert.deepEqual(codesOf(validation), ['card.field-duplicate'])
+})
+
+/* ───────────────────────── 词条（只有身份卡有） ───────────────────────── */
+
+test('词条：空键、重复键、冒充固定字段名各自报出来', () => {
+  const prev = filledIdentity()
+  const next = structuredClone(prev)
+  next.entries = [
+    { key: '', value: '职业' },
+    { key: '职业', value: '后端' },
+    { key: '职业', value: '产品' },
+    { key: '名字', value: '冒牌' },
+  ]
+
+  const validation = validateIdentity(next, prev, 'user')
 
   assert.equal(validation.ok, false)
-  assert.ok(codesOf(validation).includes('identity.core-missing'))
-  assert.match(validation.issues.find((issue) => issue.code === 'identity.core-missing').message, /主语言/)
+  assert.deepEqual(codesOf(validation), ['card.entry-key-empty', 'card.entry-duplicate', 'card.entry-shadow'])
+  assert.equal(validation.issues[0].path, 'identity.entries')
+  assert.equal(validation.issues[1].path, 'identity.entries.职业')
+  assert.equal(validation.issues[2].path, 'identity.entries.名字')
+  assert.match(validation.issues[2].message, /固定字段名/)
 })
 
-test('主语言：默认文档里就有这个字段（schema 默认值跟着 CORE_IDENTITY_KEYS 生成）', () => {
-  const persona = createDefaultPersona()
-  assert.deepEqual(
-    persona.identityCard.fields.map((field) => field.key),
-    [...CORE_IDENTITY_KEYS],
-  )
-  assert.equal(persona.identityCard.fields.at(-1).key, '主语言', '顺序排在人格偏好之后')
-  assert.equal(persona.identityCard.fields.at(-1).custom, false, '它是核心字段，不是自定义字段')
+test('词条：冒充的是**两张卡**的固定字段名都算（名字是对方的、姓名是她的）', () => {
+  const prev = filledIdentity()
+  for (const key of ['名字', '姓名', '生日', '人格偏好']) {
+    const next = structuredClone(prev)
+    next.entries = [{ key, value: '冒牌' }]
+    const validation = validateIdentity(next, prev, 'user')
+    assert.equal(validation.ok, false, `「${key}」是固定字段名，不能当词条键`)
+    assert.deepEqual(codesOf(validation), ['card.entry-shadow'])
+  }
 })
 
-test('反向查重：底色新增字段与信息小标题撞名被拒；存量同名字段祖父化放行（round 48）', () => {
-  const persona = createDefaultPersona()
-  persona.identityCard.fields.push({ key: '对TA的称呼', value: '公主', custom: true })
+test('词条：同名键不再被静默去重 —— 规范化原样交给校验层', () => {
+  const identity = filledIdentity()
+  identity.entries = [
+    { key: '口味', value: '清淡' },
+    { key: '口味', value: '嗜辣' },
+  ]
 
-  const validation = validatePersona(normalizePersona(persona), createDefaultPersona(), 'user')
-  assert.equal(validation.ok, false, '撞名必须在源头被拒，而不是留给每次信息写入去报')
-  assert.ok(codesOf(validation).includes('identity.shadows-mutable'))
+  assert.equal(normalizeIdentity(identity).entries.length, 2, '静默去重就是静默丢数据')
+  assert.deepEqual(codesOf(validateIdentity(normalizeIdentity(identity), filledIdentity(), 'user')), ['card.entry-duplicate'])
+})
 
-  // 祖父化：prev 里已存在同名字段 ⇒ 不拦后续保存（否则旧撞名文档会卡死一切修改）。
-  const stored = normalizePersona(persona)
-  const again = validatePersona(stored, stored, 'user')
-  assert.equal(codesOf(again).includes('identity.shadows-mutable'), false, '存量同名字段不得阻塞后续保存')
+/* ───────────────────────── 同节矛盾 ───────────────────────── */
+
+test('矛盾：同一节里"做 / 不做"两条 ⇒ card.item-conflict，并说清留哪一条', () => {
+  const prev = bornSoul()
+  const next = structuredClone(prev)
+  next.sections[1].items = ['叫老板', '不准叫老板']
+
+  const validation = validateSoul(next, prev, 'agent')
+
+  assert.equal(validation.ok, false)
+  assert.deepEqual(codesOf(validation), ['card.item-conflict'])
+  assert.equal(validation.issues[0].path, 'soul.sections.行为边界.items')
+  assert.match(validation.issues[0].message, /叫老板/)
+  assert.match(validation.issues[0].message, /留哪一条/)
+})
+
+test('矛盾：对方在工作台里的编辑不受这条约束；旧账（两条本来都在）也不拦无关的保存', () => {
+  const prev = bornSoul()
+  const next = structuredClone(prev)
+  next.sections[1].items = ['叫老板', '不准叫老板']
+  assert.equal(validateSoul(next, prev, 'user').ok, true)
+
+  const grandfathered = structuredClone(next)
+  grandfathered.sections[0].items.push('话少')
+  assert.equal(validateSoul(grandfathered, next, 'agent').ok, true, '旧矛盾不得变成"一个字都存不进去"的死结')
+})
+
+test('矛盾：分处两节不判冲突（结构是对方分的）', () => {
+  const prev = bornSoul()
+  const next = structuredClone(prev)
+  next.sections[1].items = ['叫老板']
+  next.sections[0].items = ['不准叫老板']
+
+  assert.equal(validateSoul(next, prev, 'agent').ok, true)
+})
+
+/* ───────────────────────── 结论的合成 ───────────────────────── */
+
+test('ok 为假当且仅当存在 rejected 级问题；path 一律带卡片前缀', () => {
+  const soul = bornSoul()
+  const clean = validateSoul(structuredClone(soul), soul, 'user')
+  assert.equal(clean.ok, true)
+  assert.deepEqual(clean.issues, [])
+
+  const next = structuredClone(soul)
+  next.foundation.fields.push({ key: '姓名', value: '别人', custom: true })
+  const invalid = validateSoul(next, soul, 'agent')
+  assert.equal(invalid.ok, false)
+  assert.ok(invalid.issues.every((issue) => issue.code.startsWith('card.')))
+  assert.ok(invalid.issues.every((issue) => issue.path.startsWith('soul.')))
+  assert.ok(invalid.issues.every((issue) => issue.severity === 'rejected'))
+})
+
+test('两张卡的结论互不串味：灵魂的问题不出现在身份的结论里', () => {
+  const soul = bornSoul()
+  const soulNext = structuredClone(soul)
+  soulNext.sections[0].items = []
+  const identity = validateIdentity(structuredClone(filledIdentity()), filledIdentity(), 'user')
+
+  assert.deepEqual(codesOf(validateSoul(soulNext, soul, 'agent')), ['card.section-cleared'])
+  assert.deepEqual(codesOf(identity), [])
+  assert.equal(identity.ok, true)
 })

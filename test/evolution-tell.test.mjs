@@ -13,7 +13,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { TELL_DOC_KEY, TELL_MAX_CHARS } from '../lib/evolution/constants.js'
-import { EMPTY_TELL, buildTellPrompt, canDeliver, canQueue, readTell, saveTell, unreadOf } from '../lib/evolution/tell.js'
+import { buildSayPrompt, sayItNow } from '../lib/evolution/delivery.js'
+import { EMPTY_TELL, canDeliver, canQueue, readTell, saveTell, unreadOf } from '../lib/evolution/tell.js'
 
 /** 只支持读写文档的假文档表。 */
 function fakeDocuments(initial = {}) {
@@ -80,7 +81,7 @@ test('送话：还没说过话的会话 —— 送不出去，要说清为什么
   const doc = { ...EMPTY_TELL, pending: '想说的' }
   const verdict = canDeliver(doc, '')
   assert.equal(verdict.ok, false)
-  assert.match(verdict.reason, /等他来一次/)
+  assert.match(verdict.reason, /等对方来一次/)
 })
 
 test('送话：有话、有地方、今天没说过 —— 送', () => {
@@ -92,32 +93,44 @@ test('送话：只说一句这条还在（上一句没送走，不收下一句�
   assert.equal(canQueue({ ...EMPTY_TELL, pending: '上一句' }, { text: '新的一句' }).ok, false)
 })
 
-test('投递提示词：必须拆穿"这条不是他发的"，且不许提系统', () => {
-  const prompt = buildTellPrompt('我想问你昨天是不是不太高兴')
-  assert.match(prompt, /我想问你昨天是不是不太高兴/, '原话要带上')
-  assert.match(prompt, /不是他发来的/, '不拆穿她会以为是他来了')
-  assert.match(prompt, /不要说"这是定时消息"/)
-  assert.match(prompt, /说完了就停/, '说过了不追问')
+test('叫她说话：提示词里带着原话，并且挡掉"再说一遍"', () => {
+  const prompt = buildSayPrompt('我想跟你说一句')
+  assert.match(prompt, /我想跟你说一句/, '原话要给她')
+  assert.match(prompt, /不要解释/, '不许解释这句话是怎么来的')
+  assert.match(prompt, /humanity_tell_him/, '明确不许再留一遍')
 })
 
-test('投递提示词：带作品时要说清名字，并告诉他去哪儿看', () => {
-  const prompt = buildTellPrompt('我给你写了点东西', 'note.md')
-  assert.match(prompt, /note\.md/, '文件名字要带上')
-  assert.match(prompt, /她留下的东西/, '要说清他能在哪儿打开')
+test('叫她说话：带东西时给出文件名和绝对路径，并让她用 present', () => {
+  const prompt = buildSayPrompt('', '给他的那一页.md', '/data/dsh/humanity/room/给他的那一页.md')
+  assert.match(prompt, /给他的那一页\.md/)
+  assert.match(prompt, /\/data\/dsh\/humanity\/room\/给他的那一页\.md/, '给她绝对路径，对方那边点得开')
+  assert.match(prompt, /present/)
+  assert.doesNotMatch(prompt, /原话：/, '没有话时不该编一句原话出来')
 })
 
-test('投递提示词：给了绝对路径就让她用 present 交出去（他那边能直接点开）', () => {
-  const prompt = buildTellPrompt('给你看个东西', 'note.md', '/path/to/room/note.md')
-  assert.match(prompt, /\/path\/to\/room\/note\.md/, '绝对路径要写进去')
-  assert.match(prompt, /present/, '要指名 present 这个动作')
-  assert.match(prompt, /"path": "\/path\/to\/room\/note\.md"/, '参数写法要给死，别让她猜')
-  assert.match(prompt, /要是 present 用不了/, '备一条退路：至少把名字说出来')
+/** 假房间外部事实：注册表里那个 agent 什么都干不了（只够验"叫不叫得醒"）。 */
+function fakeRoomDeps() {
+  return {
+    schedule: () => undefined,
+    agents: () => ({ get: () => ({}), resume: async () => ({ agent: {} }), create: async () => ({}) }),
+    workspaces: () => undefined,
+    modelSelection: () => undefined,
+    homeDir: () => undefined,
+    roomSetting: () => '',
+    log: { info: () => {}, warn: () => {}, error: () => {} },
+  }
+}
+
+test('叫她说话：没有目标会话就不叫', async () => {
+  const out = await sayItNow(fakeRoomDeps(), '', '话')
+  assert.equal(out.ok, false)
+  assert.match(out.reason, /还没有对方跟TA说过话的会话/)
 })
 
-test('投递提示词：只给东西不说事也要成立', () => {
-  const prompt = buildTellPrompt('', 'note.md')
-  assert.match(prompt, /note\.md/)
-  assert.match(prompt, /不是他发来的/)
+test('叫她说话：那个会话叫不醒就如实说原因（那句话还留着，下一轮再试）', async () => {
+  const out = await sayItNow(fakeRoomDeps(), 'session-1', '话')
+  assert.equal(out.ok, false)
+  assert.match(out.reason, /不能收消息|followup/)
 })
 
 test('送话：只给他看东西（没有话）也会送', () => {
@@ -142,15 +155,12 @@ test('投递记录：存进去读得回来；没存过读成空记录', async ()
     ...EMPTY_TELL,
     pending: '想说的',
     pendingAt: NOW,
-    lastDay: '2026-11-24',
     lastText: '昨天说过的',
     lastReason: '',
-    taskId: 'schedule-x',
-    taskSession: 'session-1',
   })
   const back = readTell(documents)
   assert.equal(back.pending, '想说的')
-  assert.equal(back.taskId, 'schedule-x')
-  assert.equal(back.taskSession, 'session-1')
+  assert.equal(back.pendingAt, NOW)
+  assert.equal(back.lastText, '昨天说过的')
   assert.equal(documents.peek(TELL_DOC_KEY).pending, '想说的')
 })

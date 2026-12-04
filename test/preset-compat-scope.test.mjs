@@ -109,7 +109,7 @@ test('注入接线：首次主 Agent 装配会用该 agent 作用域触发探测
     ctx,
     createLog(ctx, 'test'),
     {
-      read: () => ({ identityCard: { fields: [] }, mutableLayer: { sections: [], userDefined: [] } }),
+      read: () => ({ foundation: { fields: [] }, content: { sections: [], userDefined: [] } }),
       enabled: () => true,
       independentJudgment: () => false,
     },

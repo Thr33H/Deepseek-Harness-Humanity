@@ -56,7 +56,7 @@ function createPlane() {
   return { plane, log, state }
 }
 
-test('网关发现契约：typertRemote 绑定 + 三个 @Remote 标记', () => {
+test('网关发现契约：typertRemote 绑定 + 四个 @Remote 标记（含封存）', () => {
   const ctx = new Context()
   const plane = new HumanityDataPlane(ctx, createLog())
 
@@ -64,7 +64,7 @@ test('网关发现契约：typertRemote 绑定 + 三个 @Remote 标记', () => {
   assert.deepEqual(plane.typertRemote, { service: plane, serviceKey: 'humanity', namespace: 'humanity' })
   assert.deepEqual(
     remoteMethods(plane).map((marker) => marker.exportName ?? marker.method).sort(),
-    ['describe', 'replace', 'update'],
+    ['describe', 'replace', 'seal', 'update'],
     '网关按这些标记认领 /api/humanity/<method>',
   )
 })
@@ -80,6 +80,7 @@ test('参数名是裸标识符（网关从源码解析，改成解构/默认值�
   assert.deepEqual(parameterNames('describe'), [])
   assert.deepEqual(parameterNames('replace'), ['ns', 'section', 'expectedRevision'])
   assert.deepEqual(parameterNames('update'), ['ns', 'patch', 'expectedRevision'])
+  assert.deepEqual(parameterNames('seal'), [])
 })
 
 test('describe / replace / update 的语义与旧设置通道一致', async () => {
@@ -146,7 +147,7 @@ test('文档表：写入递增修订号，合并只覆盖提到的字段', async
   const store = createDocumentStore(createTable(), () => '2026-09-29T00:00:00.000Z')
 
   const first = await store.write('humanity-persona', {
-    identityCard: { fields: [{ key: '姓名', value: '小明' }] },
+    foundation: { fields: [{ key: '姓名', value: '小明' }] },
     schemaVersion: 1,
   })
   assert.equal(first.revision, 1)
@@ -154,7 +155,7 @@ test('文档表：写入递增修订号，合并只覆盖提到的字段', async
   const merged = await store.merge('humanity-persona', { schemaVersion: 2 })
   assert.equal(merged.revision, 2)
   assert.equal(merged.value.schemaVersion, 2)
-  assert.deepEqual(merged.value.identityCard.fields, [{ key: '姓名', value: '小明' }], '没提到的字段必须原样保留')
+  assert.deepEqual(merged.value.foundation.fields, [{ key: '姓名', value: '小明' }], '没提到的字段必须原样保留')
   assert.equal(merged.updatedAt, '2026-09-29T00:00:00.000Z')
 
   assert.equal(store.read('humanity-memory'), undefined, '没写过的命名空间读出来是 undefined，不是空文档')
@@ -175,4 +176,33 @@ test('installDataPlane 返回可直接注册命名空间的数据面', () => {
   assert.notEqual(plane, undefined)
   assert.deepEqual(plane.mounted(), [])
   assert.equal(log.lines.some((line) => line.includes('/api/humanity/')), true, '启动摘要要写清 wire 面在哪')
+})
+
+test('封存入口：没掛上时说清楚；掛上之后 seal 跑那一次封存、返回两张卡的最新投影', async () => {
+  const ctx = new Context()
+  const plane = new HumanityDataPlane(ctx, createLog())
+
+  const missing = await plane.seal().catch((error) => error)
+  assert.match(missing.message, /封存流程还没挂上/)
+
+  let runs = 0
+  const off = plane.registerSealer(async () => {
+    runs += 1
+    return { ok: true }
+  })
+  const described = await plane.seal()
+  assert.equal(runs, 1, '每次请求只跑一次封存')
+  assert.equal(described.writable, true)
+  assert.deepEqual(described.namespaces, [], '封存后带回的是封存那一刻的投影')
+
+  off()
+  const afterOff = await plane.seal().catch((error) => error)
+  assert.match(afterOff.message, /封存流程还没挂上/, '退订之后又回到"没挂上"')
+})
+
+test('封存入口：封存失败时把人格模块的原话带出去（不吞成 500）', async () => {
+  const plane = new HumanityDataPlane(new Context(), createLog())
+  plane.registerSealer(async () => ({ ok: false, reason: '没有可用的默认模型：先给这个部署配一个模型，再封存。' }))
+  const failure = await plane.seal().catch((error) => error)
+  assert.match(failure.message, /没有可用的默认模型/)
 })

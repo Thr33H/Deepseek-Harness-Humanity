@@ -22,8 +22,13 @@ import Storage from '@deepseek-ai/dsh-storage'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import SettingsFile from '@deepseek-ai/dsh-settings-file'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as Humanity from '../lib/index.js'
-import { PERSONA_NAMESPACE } from '../lib/persona/section.js'
+import { emptyIdentity, emptySoul } from './helpers/persona-fake.mjs'
+import { fillSoulCore } from './helpers/persona-fake.mjs'
+import { IDENTITY_NAMESPACE, SOUL_NAMESPACE } from '../lib/persona/document.js'
+import { MEMORY_RECALL_TOOL, MEMORY_REMEMBER_TOOL } from '../lib/memory/index.js'
 import { SETTINGS_NAMESPACE } from '../lib/settings.js'
 import { DATA_PLANE_NAMESPACE } from '../lib/data-plane.js'
 import { EXPECTED_DEFAULTS } from './helpers/expected-defaults.mjs'
@@ -158,6 +163,13 @@ async function boot(config) {
   await ctx.plugin(StorageJson, { root: path.join(dir, 'storages') })
   await ctx.plugin(StorageDomain, { backend: 'json' })
   await ctx.plugin(SettingsFile, { path: path.join(dir, 'settings.yml') })
+  // 系统提示 + 工具管线也挂上：人格与记忆的工具注册是"数据可读之后才发生"的，
+  // 判据（封存读灵魂卡）只有真的跑一遍才验得出来。
+  await ctx.plugin(SystemPrompt, {})
+  await ctx.plugin(ToolRuntime, {})
+  for (let attempt = 0; attempt < 50 && ctx.tools === undefined; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 5))
+  }
   await ctx.plugin(Humanity, config)
   /**
    * 等命名空间真的注册上再交出去。
@@ -206,14 +218,28 @@ test('真实服务下挂载成功，命名空间按 P-048 默认值解析', asyn
   }
 })
 
-test('整插件路径下，两个设置命名空间都注册进 describe()（开关 + 人格）', async () => {
-  // 这条钉的是 C7 实测暴露的那类集成缺陷：单元测试里单独调 `installPersonaSection` 是绿的，
-  // 但"经真实 apply() 走一遍"才是线上路径。两个命名空间缺任何一个，工作台就是不可用。
+test('整插件路径下，三个设置命名空间都注册进 describe()（开关 + 灵魂卡 + 身份卡）', async () => {
+  // 这条钉的是 C7 实测暴露的那类集成缺陷：单元测试里单独调 `installSoulStore` 是绿的，
+  // 但"经真实 apply() 走一遍"才是线上路径。三个命名空间缺任何一个，工作台就有页面不可用。
   const { ctx, dispose } = await boot(Humanity.Config({}))
   try {
     const namespaces = (await ctx.get(DATA_PLANE_NAMESPACE).describe()).namespaces.map((entry) => entry.ns)
     assert.ok(namespaces.includes(SETTINGS_NAMESPACE), `缺少 ${SETTINGS_NAMESPACE}：${namespaces.join(', ')}`)
-    assert.ok(namespaces.includes(PERSONA_NAMESPACE), `缺少 ${PERSONA_NAMESPACE}：${namespaces.join(', ')}`)
+    assert.ok(namespaces.includes(SOUL_NAMESPACE), `缺少 ${SOUL_NAMESPACE}：${namespaces.join(', ')}`)
+    assert.ok(namespaces.includes(IDENTITY_NAMESPACE), `缺少 ${IDENTITY_NAMESPACE}：${namespaces.join(', ')}`)
+  } finally {
+    await dispose()
+  }
+})
+
+test('两张卡的默认值各自解析（它们存档在两个命名空间里，互不共享一份数据）', async () => {
+  const { ctx, dispose } = await boot(Humanity.Config({}))
+  try {
+    const described = await ctx.get(DATA_PLANE_NAMESPACE).describe()
+    const soul = described.namespaces.find((entry) => entry.ns === SOUL_NAMESPACE)
+    const identity = described.namespaces.find((entry) => entry.ns === IDENTITY_NAMESPACE)
+    assert.deepEqual(soul.value, emptySoul(), '灵魂卡默认值（四个固定字段 + 两个小节 + 空性格）')
+    assert.deepEqual(identity.value, emptyIdentity(), '身份卡默认值（三个固定字段 + 三个小节 + 空词条）')
   } finally {
     await dispose()
   }
@@ -335,8 +361,97 @@ test('DSH 0.1.7 的 settings（没有 installSection）⇒ 降级不抛，DSH �
     // 工作台也不再依赖设置服务的动态命名空间 API：它挂在自己的数据面上。
     const plane = ctx.get(DATA_PLANE_NAMESPACE)
     assert.ok(plane.mounted().includes(SETTINGS_NAMESPACE), '开关命名空间应挂到数据面')
-    assert.ok(plane.mounted().includes(PERSONA_NAMESPACE), '人格命名空间应挂到数据面')
+    assert.ok(plane.mounted().includes(SOUL_NAMESPACE), '灵魂卡命名空间应挂到数据面')
+    assert.ok(plane.mounted().includes(IDENTITY_NAMESPACE), '身份卡命名空间应挂到数据面')
   } finally {
     await ctx.fiber.dispose()
+  }
+})
+
+/* ---------------------------------------------------------------------------
+ * 2026-12-01：两张卡各自一块数据；启动判据读灵魂卡
+ * ------------------------------------------------------------------------- */
+
+/** 一张已封存的灵魂卡（写进数据面用）。 */
+function sealedSoul() {
+  const soul = emptySoul()
+  soul.foundation.fields[0].value = '小安'
+  soul.foundation.fields[2].value = '温和、直接'
+  soul.foundation.initializedAt = '2026-12-01T00:00:00.000Z'
+  soul.foundation.sealedAt = '2026-12-01T00:00:00.000Z'
+  fillSoulCore(soul)
+  soul.sections[0].items = ['先给结论，再给依据']
+  return soul
+}
+
+/** 一张填过对方三项的身份卡。 */
+function filledIdentity() {
+  const identity = emptyIdentity()
+  identity.fields[0].value = '小明'
+  identity.fields[1].value = '男'
+  identity.fields[2].value = '5 月 20'
+  identity.sections[0].items = ['老板']
+  return identity
+}
+
+/** 卡片命名空间当前的值（从 describe 里取）。 */
+async function cardValue(ctx, ns) {
+  const described = await ctx.get(DATA_PLANE_NAMESPACE).describe()
+  return described.namespaces.find((entry) => entry.ns === ns)?.value
+}
+
+/** 记忆工具此刻在不在工具表里（它们只在"已启动"之后注册）。 */
+const memoryToolsOf = (ctx) =>
+  ctx.tools
+    .schemas()
+    .map((schema) => schema.name)
+    .filter((name) => name === MEMORY_REMEMBER_TOOL || name === MEMORY_RECALL_TOOL)
+
+test('两张卡各自一条数据面：写灵魂卡不会碰到身份卡（各自修订号）', async () => {
+  const { ctx, dispose } = await boot(Humanity.Config({}))
+  try {
+    const plane = ctx.get(DATA_PLANE_NAMESPACE)
+    const before = await plane.describe()
+    const identityBefore = before.namespaces.find((entry) => entry.ns === IDENTITY_NAMESPACE)
+    assert.deepEqual(identityBefore.value, emptyIdentity(), '起点：身份卡是默认值')
+
+    await plane.replace(SOUL_NAMESPACE, sealedSoul(), identityBefore.revision === 0 ? 0 : undefined)
+
+    assert.deepEqual(await cardValue(ctx, SOUL_NAMESPACE), sealedSoul(), '灵魂卡写进去了')
+    const after = await plane.describe()
+    const identityAfter = after.namespaces.find((entry) => entry.ns === IDENTITY_NAMESPACE)
+    assert.deepEqual(identityAfter.value, emptyIdentity(), '身份卡一个字节都没动')
+    assert.equal(identityAfter.revision, identityBefore.revision, '身份卡的修订号也没变（两页各存各的）')
+
+    await plane.replace(IDENTITY_NAMESPACE, filledIdentity(), identityAfter.revision)
+    assert.deepEqual(await cardValue(ctx, IDENTITY_NAMESPACE), filledIdentity())
+    assert.deepEqual(await cardValue(ctx, SOUL_NAMESPACE), sealedSoul(), '写身份卡同样不碰灵魂卡')
+  } finally {
+    await dispose()
+  }
+})
+
+test('启动判据读**灵魂卡**：只写身份卡不唤醒记忆，封存灵魂卡那一刻才唤醒', async () => {
+  // 用户 2026-11-22 的规则：人格封存之前情绪/记忆/自进化一律休眠。
+  // 封存标记只住在灵魂卡上 —— 身份卡有内容不代表她出生了。
+  const { ctx, dispose } = await boot(Humanity.Config({}))
+  try {
+    const plane = ctx.get(DATA_PLANE_NAMESPACE)
+    assert.deepEqual(memoryToolsOf(ctx), [], '起点：还没出生 ⇒ 记忆工具不注册')
+
+    const identityView = (await plane.describe()).namespaces.find((entry) => entry.ns === IDENTITY_NAMESPACE)
+    await plane.replace(IDENTITY_NAMESPACE, filledIdentity(), identityView.revision)
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    assert.deepEqual(memoryToolsOf(ctx), [], '只认识对方 ≠ 她出生了（记忆仍然休眠）')
+
+    const soulView = (await plane.describe()).namespaces.find((entry) => entry.ns === SOUL_NAMESPACE)
+    await plane.replace(SOUL_NAMESPACE, sealedSoul(), soulView.revision)
+
+    await waitFor(
+      () => memoryToolsOf(ctx).length === 2,
+      '封存灵魂卡之后记忆工具应当注册（这说明启动判据读的是她那张卡）',
+    )
+  } finally {
+    await dispose()
   }
 })

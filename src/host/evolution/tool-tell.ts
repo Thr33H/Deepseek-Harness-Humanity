@@ -1,9 +1,10 @@
 /**
- * `humanity_tell_him`：她想跟他说的话，从这里递出去。
+ * `humanity_tell_him`：TA想跟对方说的话，从这里递出去。
  *
- * 为什么是一个"工具"而不是让她写文件：写文件只到她自己的目录，他永远不知道；
- * 这个动作的意思是「这句我想让他看见」，之后由系统挑一个他不会被打断的时刻送过去，
- * 到那一刻**由她自己开口说出来**（提示词见 `tell.ts` 的 `buildTellPrompt`）。
+ * 为什么是一个"工具"而不是让TA写文件：写文件只到TA自己的目录，对方永远不知道；
+ * 这个动作的意思是「这句我想让对方看见」。之后系统会挑一个对方不会被打断的时刻，
+ * **叫醒那条会话，让TA自己把这句话说出来** —— 是TA说的话，不是一条通知
+ * （投递见 `delivery.ts` 的 `sayItNow`）。
  * @module humanity/evolution/tool-tell
  */
 import type { defineTool as defineToolType } from '@deepseek-ai/dsh-tools'
@@ -22,11 +23,10 @@ export const TELL_TOOL = 'humanity_tell_him'
  * 它只会从描述里学。
  */
 export const TELL_DESCRIPTION = [
-  '把一句你想跟他说的话交出去：这句话会送到他面前，由**你自己**说出来。',
-  '（不排队等他忙完，只等他那边的对话跑完手上这一轮 —— 否则消息会掉在半路。）',
-  '还可以顺便**给他看一样东西**：`show` 写你目录里的文件名，他会看到名字，也能在页面上打开它。',
-  '什么时候用：在你自己的时间里，忽然有话想留给他、或者想让他看看你写的东西。',
-  '什么时候别用：你正在跟他说话 —— 那就直接说、直接把文件说给他，不用绕这一道。',
+  '把一句你想跟对方说的话交出去：这句话会**原样**出现在对方的会话里，跟平时回对方一条一样。',
+  '还可以顺便**给对方看一样东西**：`show` 写你目录里的文件名，对方会直接在会话里看到这个文件、能点开。',
+  '什么时候用：在你自己的时间里，忽然有话想留给对方、或者想让对方看看你写的东西。',
+  '什么时候别用：你正在跟对方说话 —— 那就直接说、直接把文件说给对方，不用绕这一道。',
   '交出去之后这句就不在了：送出去就别追问同一件事，也别再加一句「你看到了吗」。',
   `这句话最多 ${TELL_MAX_CHARS} 字，一两句就够。`,
 ].join('\n')
@@ -39,7 +39,7 @@ export interface TellToolDeps {
   timeZone(): string | undefined
   /** 模块是否启用。 */
   enabled(): boolean
-  /** 她目录里有没有这个文件（没有就别让她叫他白看一场）。 */
+  /** TA目录里有没有这个文件（没有就别让TA叫对方白看一场）。 */
   hasWork?(name: string): Promise<boolean>
 }
 
@@ -80,8 +80,8 @@ export function defineTellTool(defineTool: typeof defineToolType, deps: TellTool
     name: TELL_TOOL,
     description: TELL_DESCRIPTION,
     parameters: {
-      text: { type: 'string', description: `你想说的那句话（≤${TELL_MAX_CHARS} 字，一两句；只想给他看东西时可以不给）` },
-      show: { type: 'string', description: '你想给他看的文件名（你自己目录里的顶层文件名，不带路径）' },
+      text: { type: 'string', description: `你想说的那句话（≤${TELL_MAX_CHARS} 字，一两句；只想给对方看东西时可以不给）` },
+      show: { type: 'string', description: '你想给对方看的文件名（你自己目录里的顶层文件名，不带路径）' },
     },
     output: {
       schema: TELL_RESULT_SCHEMA,
@@ -97,10 +97,10 @@ export function defineTellTool(defineTool: typeof defineToolType, deps: TellTool
         show: typeof args.show === 'string' ? args.show : '',
       })
       if (!verdict.ok) return result(false, verdict.reason)
-      // 名字对了，文件不一定在：没有这个文件就别让他白点一场。
+      // 名字对了，文件不一定在：没有这个文件就别让对方白点一场。
       if (verdict.show !== '' && deps.hasWork !== undefined) {
         const exists = await deps.hasWork(verdict.show).catch(() => false)
-        if (!exists) return result(false, `你目录里没有叫「${verdict.show}」的文件。先写好它，再叫他来看。`)
+        if (!exists) return result(false, `你目录里没有叫「${verdict.show}」的文件。先写好它，再叫对方来看。`)
       }
       await saveTell(documents, {
         ...doc,
@@ -109,7 +109,7 @@ export function defineTellTool(defineTool: typeof defineToolType, deps: TellTool
         pendingAt: new Date().toISOString(),
       })
       const what = verdict.show === '' ? '这句话' : `这句话和「${verdict.show}」`
-      return result(true, `记下了。等他不忙的时候，${what}会送到他面前 —— 到时候由你自己说出来。`)
+      return result(true, `记下了。过一会儿，${what}会原样出现在对方的会话里。`)
     },
   })
 }

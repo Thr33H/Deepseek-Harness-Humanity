@@ -54,7 +54,7 @@ const deps = (schedule) => ({
 test('通道只认停着的卡片：会自己到点的旧任务会被删掉，再新建一条停着的', async () => {
   const schedule = fakeSchedule([
     {
-      id: 'old-wake', title: '她自己的时间', kind: 'after',
+      id: 'old-wake', title: 'TA自己的时间', kind: 'after',
       target: { kind: 'session', sessionId: 'session-room' },
     },
   ])
@@ -69,7 +69,7 @@ test('通道只认停着的卡片：会自己到点的旧任务会被删掉，�
 test('已有停着的卡片：认领它，不重复建', async () => {
   const schedule = fakeSchedule([
     {
-      id: 'card-1', title: '她自己的时间', kind: 'rrule', rrule: DORMANT_RRULE,
+      id: 'card-1', title: 'TA自己的时间', kind: 'rrule', rrule: DORMANT_RRULE,
       target: { kind: 'session', sessionId: 'session-room' },
     },
   ])
@@ -82,7 +82,7 @@ test('已有停着的卡片：认领它，不重复建', async () => {
 test('卡片投到别的会话：旧的是废卡，删掉再建一条', async () => {
   const schedule = fakeSchedule([
     {
-      id: 'card-other', title: '她自己的时间', kind: 'rrule', rrule: DORMANT_RRULE,
+      id: 'card-other', title: 'TA自己的时间', kind: 'rrule', rrule: DORMANT_RRULE,
       target: { kind: 'session', sessionId: 'session-elsewhere' },
     },
   ])
@@ -96,7 +96,7 @@ test('卡片投到别的会话：旧的是废卡，删掉再建一条', async ()
 test('存储那种嵌套形状也要认（catalog 摊平，view/create 里见过嵌套）', async () => {
   const schedule = fakeSchedule([
     {
-      record: { id: 'card-nested', title: '她自己的时间', kind: 'rrule' },
+      record: { id: 'card-nested', title: 'TA自己的时间', kind: 'rrule' },
       target: { kind: 'session', sessionId: 'session-room' },
     },
   ])
@@ -107,8 +107,8 @@ test('存储那种嵌套形状也要认（catalog 摊平，view/create 里见过
 
 test('同标题的重复卡：留一张、删多余的', async () => {
   const schedule = fakeSchedule([
-    { id: 'card-a', title: '她自己的时间', kind: 'rrule', target: { kind: 'session', sessionId: 'session-room' } },
-    { id: 'card-b', title: '她自己的时间', kind: 'rrule', target: { kind: 'session', sessionId: 'session-room' } },
+    { id: 'card-a', title: 'TA自己的时间', kind: 'rrule', target: { kind: 'session', sessionId: 'session-room' } },
+    { id: 'card-b', title: 'TA自己的时间', kind: 'rrule', target: { kind: 'session', sessionId: 'session-room' } },
   ])
   const out = await ensureChannel(deps(schedule), 'wake', 'session-room', '醒来', 'Asia/Shanghai')
   assert.deepEqual(out, { ok: true, taskId: 'card-a' })
@@ -198,9 +198,9 @@ test('她给你排的事：只挑投在她会话里、有标题、又不是她�
     task('提醒你吃药', 'session-room'),
     task('八点叫你起床', 'session-room', '2026-12-02T00:00:00.000Z'),
     // 她自己那三条固定通道：是机制，不是她给你排的事。
-    task('她自己的时间', 'session-room'),
-    task('她该写日记了', 'session-room'),
-    task('她主动找你说一句', 'session-room'),
+    task('TA自己的时间', 'session-room'),
+    task('TA该写日记了', 'session-room'),
+    task('TA主动找你说一句', 'session-room'),
     // 你在自己会话里建的提醒：会话对不上，跟她无关。
     task('我自己设的闹钟', 'session-me'),
     // 没标题的空壳。

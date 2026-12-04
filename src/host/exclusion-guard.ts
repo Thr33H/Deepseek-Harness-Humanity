@@ -19,15 +19,21 @@ import type { Context } from '@deepseek-ai/cordis'
 import { presetOfAgent } from './agent-scope.js'
 import type { Log } from './log.js'
 import { MEMORY_RECALL_TOOL, MEMORY_REMEMBER_TOOL } from './memory/index.js'
-import { PERSONA_INIT_TOOL } from './persona/init.js'
-import { PERSONA_UPDATE_TOOL } from './persona/update.js'
+import { IDENTITY_UPDATE_TOOL } from './persona/identity.js'
+import { INIT_TOOL } from './persona/init.js'
+import { SOUL_PROFILE_TOOL } from './persona/soul-profile.js'
+import { SOUL_UPDATE_TOOL } from './persona/soul-update.js'
+import { SET_TIME_ZONE_TOOL } from './tool-time-zone.js'
 
 /** Humanity 全部模型可见工具；排除判定只对它们生效，其它工具一律放行。 */
 const HUMANITY_TOOLS = new Set<string>([
-  PERSONA_INIT_TOOL,
-  PERSONA_UPDATE_TOOL,
+  INIT_TOOL,
+  SOUL_UPDATE_TOOL,
+  SOUL_PROFILE_TOOL,
+  IDENTITY_UPDATE_TOOL,
   MEMORY_REMEMBER_TOOL,
   MEMORY_RECALL_TOOL,
+  SET_TIME_ZONE_TOOL,
 ])
 
 /**
