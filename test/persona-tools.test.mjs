@@ -198,31 +198,48 @@ async function bootBorn(options = {}) {
 
 /* ───────────────────────── 注册与出生 ───────────────────────── */
 
-test('出生：给了生日就写进顶层配置；格式不对就不写（不猜年份）', async () => {
+test('出生：给了生日就写进顶层配置', async () => {
   const written = []
   const harness = await boot({ setBirthday: async (value) => { written.push(value) } })
   try {
     const ok = await harness.call(INIT_TOOL, initArgs({ birthday: '2001-11-11' }))
     assert.equal(ok.isError, false, harness.textOf(ok))
     assert.deepEqual(written, ['2001-11-11'], '生日写进顶层配置')
-
-    // 旧式写法（点号 / 斜杠 / 中文）不猜：不写，并在结果里说清楚。
-    const dir = await import('node:fs/promises').then((fs) => fs.mkdtemp('birthday-'))
-    const second = await boot({
-      setBirthday: async (value) => { written.push(value) },
-      dir,
-    })
-    try {
-      const bad = await second.call(INIT_TOOL, initArgs({ birthday: '2001.11.11' }))
-      assert.equal(bad.isError, false)
-      assert.equal(written.includes('2001.11.11'), false, '点号写法不写进配置')
-      assert.match(second.textOf(bad), /不是 年-月-日 的写法/)
-    } finally {
-      await second.dispose()
-      await import('node:fs/promises').then((fs) => fs.rm(dir, { recursive: true, force: true }))
-    }
   } finally {
     await harness.dispose()
+  }
+})
+
+test('出生：她没报生日 ⇒ 写封存日期（界面上不能只留一个空格子）', async () => {
+  const written = []
+  const harness = await boot({ setBirthday: async (value) => { written.push(value) } })
+  try {
+    const result = await harness.call(INIT_TOOL, initArgs())
+    assert.equal(result.isError, false, harness.textOf(result))
+    const bornDay = harness.soul.read().foundation.sealedAt.slice(0, 10)
+    assert.deepEqual(written, [bornDay], '她说"按今天算"，那本身就是一个真实的日子')
+    assert.doesNotMatch(harness.textOf(result), /不是 年-月-日/, '没报生日不是异常，不必惊动她')
+  } finally {
+    await harness.dispose()
+  }
+})
+
+test('出生：生日写法认不出 ⇒ 落到出生那天，并告诉她去工作台改（不猜年份）', async () => {
+  const written = []
+  const dir = await import('node:fs/promises').then((fs) => fs.mkdtemp('birthday-'))
+  const harness = await boot({
+    setBirthday: async (value) => { written.push(value) },
+    dir,
+  })
+  try {
+    const bad = await harness.call(INIT_TOOL, initArgs({ birthday: '2001.11.11' }))
+    assert.equal(bad.isError, false)
+    const bornDay = harness.soul.read().foundation.sealedAt.slice(0, 10)
+    assert.deepEqual(written, [bornDay], '认不出的写法不硬塞进配置，落回出生那天')
+    assert.match(harness.textOf(bad), /不是 年-月-日 的写法/)
+  } finally {
+    await harness.dispose()
+    await import('node:fs/promises').then((fs) => fs.rm(dir, { recursive: true, force: true }))
   }
 })
 

@@ -147,16 +147,30 @@ async function initialize(
   }
 
   let birthdayMessage = ''
-  const birthday = (args.birthday ?? '').trim()
-  if (birthday !== '') {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(birthday) && setBirthday !== undefined) {
+  const reported = (args.birthday ?? '').trim()
+  /**
+   * 把"她多大"落成一个**具体日期**（2026-12-04 起）。
+   *
+   * 为什么她没报也要写：她自己常说的是"那就把今天算作我的生日"——那已经是一个真实的日子。
+   * 留空串的话，界面上是一个空格子（只显示占位符"YYYY/MM/DD"和一句"按封存时倒算"），
+   * 谁都以为"没记上"（真机 ZhaoHan 就这样误会了一次）。
+   * 而且顶层配置本来就是为"迁移、重装之后校准回真实那一天"存在的——写死比每次现算可靠。
+   *
+   * 认不出的写法（"2001.11.11"、"2001年11月11日"）同样落到出生那天，但要告诉她去改。
+   */
+  if (setBirthday !== undefined) {
+    const iso = /^\d{4}-\d{2}-\d{2}$/.test(reported) ? reported : ''
+    const bornDay = outcome.soul.foundation.sealedAt.slice(0, 10)
+    const value = iso === '' ? bornDay : iso
+    if (value !== '') {
       try {
-        await setBirthday(birthday)
+        await setBirthday(value)
+        if (reported !== '' && iso === '') {
+          birthdayMessage = `你报的生日「${reported}」不是 年-月-日 的写法，先按你出生的那天（${value}）算；不对的话去工作台改。`
+        }
       } catch (error) {
         birthdayMessage = `TA的生日没记上（${error instanceof Error ? error.message : String(error)}），可以去工作台补。`
       }
-    } else {
-      birthdayMessage = `TA的生日「${birthday}」不是 年-月-日 的写法，没有记；可以去工作台补。`
     }
   }
 
