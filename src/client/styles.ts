@@ -1,5 +1,3 @@
-import type { CSSProperties } from 'react'
-
 /**
  * 工作台的排布样式。
  *
@@ -10,6 +8,8 @@ import type { CSSProperties } from 'react'
  *    内联样式没有注入点、没有全局类名，也就没有泄漏和清理问题。
  *    等到需要 hover 与媒体查询时，再统一引入样式表。
  */
+import type { CSSProperties } from 'react'
+
 
 /** 页面外壳：可滚动、限宽，背景交给框架（自己刷底色会和主题打架）。 */
 export const page: CSSProperties = {

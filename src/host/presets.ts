@@ -36,8 +36,8 @@ export const HUMANITY_PRESET_ID = 'humanity'
 /** 工作台里显示的名字。 */
 export const HUMANITY_PRESET_NAME = 'Humanity'
 
-/**
- * 工具闸的教训（2026-11-14，真机）：**闸不能装在预设作用域**。
+/*
+ * 【教训，2026-11-14 真机】工具闸**不能装在预设作用域**。
  *
  * `dsh-tools` 的可见性是"自己的注册不受限、继承来的受限"；对**会话**来说，预设里的工具
  * 正是"继承来的"，于是在预设层放一个 allow 白名单会把 `web_search` / `read` 一起遮掉
