@@ -491,7 +491,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     schedule,
     presetsReady: deps.presetsReady,
     /**
-     * 恢复会话时把「Humanity 沉浸」装回去。
+     * 恢复会话时把 Humanity 预设装回去。
      *
      * 宿主自己的恢复路径就是这么做的（`composeAgent` → `resume({ setup })`，
      * 里面 `presets.mount(agentCtx, id)`）。不装这一步，重启后恢复出来的 agent 手上
@@ -505,7 +505,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       await service.mount(agentCtx, HUMANITY_PRESET_ID)
     },
     /**
-     * 把「Humanity 沉浸」预设**真的挂到**TA的 agent 上。
+     * 把 Humanity 预设**真的挂到**TA的 agent 上。
      *
      * 为什么不靠 `create({ meta: { agentPreset } })`：那只是给会话贴了个名字，
      * 预设里的插件一份都没装 —— 平台要求开会话后、第一轮之前调一次 `agentPresets.select`。

@@ -6,7 +6,7 @@
  * 避免每个工具各写一份、慢慢写歪。
  * @module humanity/persona/tool-helpers
  */
-import type { CardEntry, CardField, CardSection } from './types.js'
+import type { CardEntry, CardSection } from './types.js'
 
 /** 还没出生就想整理内容时给 Agent 的指引。 */
 export const NOT_INITIALIZED_REASON =
@@ -15,44 +15,6 @@ export const NOT_INITIALIZED_REASON =
 /** 固定字段已封存时给 Agent 的指引。 */
 export const SEALED_REASON =
   '固定字段已封存：只有对方能改。要改你自己那一侧，先用 humanity_soul_profile 在对话里问对方。'
-
-/**
- * 把参数里的固定字段整理成完整列表。
- *
- * 两条规则：
- * - **原生字段永远存在**，顺序固定在最前，未提供就是空串；
- * - 自定义字段保持参数里的顺序，重复键**保留首次出现** —— 与 `normalizeFields` 的去重语义一致，
- *   否则会出现"工具算出来的值和最终落盘的值不一样"。
- * @param raw - 模型给的字段列表。
- * @param core - 该卡的原生字段。
- * @param keepCustom - 是否保留不属于原生的字段。
- * @returns 归一化后的字段。
- */
-export function mergeFields(
-  raw: readonly { key: string; value: string }[],
-  core: readonly string[],
-  keepCustom: boolean,
-): CardField[] {
-  const coreSet = new Set<string>(core)
-  const firstValue = new Map<string, string>()
-  for (const field of raw) {
-    const key = field.key.trim()
-    if (key === '' || firstValue.has(key)) continue
-    if (!keepCustom && !coreSet.has(key)) continue
-    firstValue.set(key, field.value)
-  }
-
-  const coreFields: CardField[] = core.map((key) => ({ key, value: firstValue.get(key) ?? '', custom: false }))
-  const seen = new Set<string>(core)
-  const custom: CardField[] = []
-  for (const field of raw) {
-    const key = field.key.trim()
-    if (key === '' || seen.has(key) || (firstValue.get(key) ?? '') === '') continue
-    seen.add(key)
-    custom.push({ key, value: firstValue.get(key) as string, custom: true })
-  }
-  return [...coreFields, ...custom]
-}
 
 /**
  * 把模型给的快照整理成可落盘的完整小节列表。

@@ -17,7 +17,6 @@
  */
 import {
   DETAIL_LIFETIME_DAYS,
-  DORMANT_BELOW,
   FADED_BELOW,
   MOOD_TONE,
   NEGATIVE_FADE_FACTOR,
@@ -71,14 +70,6 @@ export function detailExpired(record: MemoryRecord, now: Date): boolean {
   if (at === undefined) return false
   return (now.getTime() - at) / DAY_MS >= DETAIL_LIFETIME_DAYS
 }
-
-/**
- * 这条记忆是不是已经淡到"平时想不起来"了。
- *
- * 淡了不等于删除：它仍然可以被特定的线索唤醒（提到那个话题、那个地方）。
- * @param strength - 当前强度。
- */
-export const isDormant = (strength: number): boolean => strength < DORMANT_BELOW
 
 /**
  * 这条记忆是不是已经淡到"连想起来都难"。

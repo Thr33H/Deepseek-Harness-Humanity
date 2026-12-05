@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { createMemoryRecord, initialStrength } from '../lib/memory/model.js'
-import { detailExpired, isDormant, isFaded, strengthAt } from '../lib/memory/decay.js'
+import { detailExpired, isFaded, strengthAt } from '../lib/memory/decay.js'
 import { recall, strongest } from '../lib/memory/search.js'
 import { createMemoryStore } from '../lib/memory/store.js'
 
@@ -147,8 +147,6 @@ test('写入：情绪强度取整并夹到 0–100（不让 5.9888 这种小数�
 })
 
 test('淡与没淡是两条线：淡了只是退出日常检索', () => {
-  assert.equal(isDormant(0.05), true)
-  assert.equal(isDormant(0.5), false)
   assert.equal(isFaded(0.01), true)
   assert.equal(isFaded(0.2), false)
 })

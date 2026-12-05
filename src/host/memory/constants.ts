@@ -81,11 +81,6 @@ export const STRENGTH_DECAY = 0.5
 export const RECALL_REINFORCE = 0.12
 
 /**
- * 掉到这条线以下：TA平时想不起来了，但可以被特定的线索唤醒。
- */
-export const DORMANT_BELOW = 0.12
-
-/**
  * 掉到这条线以下：连"想起来"都不太可能了，但记录还在（不物理删除）。
  */
 export const FADED_BELOW = 0.04

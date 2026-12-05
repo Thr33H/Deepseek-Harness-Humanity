@@ -11,7 +11,7 @@ export type ModuleId = (typeof MODULE_IDS)[number]
 /**
  * 工作台模式：同一套界面的三种开放程度。
  *
- * 它不是 DSH 自己的 preset（那套「Humanity 沉浸 / 功能」管的是**注入什么**），
+ * 它不是 DSH 自己的 preset（那套 Humanity 预设管的是**注入什么**），
  * 这里管的是**界面上能改什么**，两者互不影响：
  * - `immersive` 沉浸：只读。除了时区、房间、醒来次数、记忆条数、独立判断与模式本身，别处不可改；
  * - `standard` 标准：现有的可编辑范围（人格、信息、性格理由、记忆删除、日记翻阅）；
@@ -121,7 +121,7 @@ export interface HumanityConfig {
        */
       historyRetentionDays: number
     }
-    /** 情绪：它此刻怎么样。只在沉浸模式生效，功能模式完全不介入（用户 2026-11-17 定）。 */
+    /** 情绪：它此刻怎么样。只在跑 Humanity 预设的会话里生效（用户 2026-11-17 定的边界：别的会话不读不写不算）。 */
     emotion: {
       enabled: boolean
     }
@@ -183,7 +183,7 @@ export const Config: Schema<HumanityConfig> = Schema.object({
       enabled: Schema.boolean()
         .default(true)
         .description(
-          '情绪模块：它此刻的心情。只在「Humanity 沉浸」里生效，功能模式完全不读不写不算；'
+          '情绪模块：它此刻的心情。只在跑 Humanity 预设的会话里生效，别的会话不读不写不算；'
             + '关掉后不再记录、不再注入，已有状态保留。',
         ),
     }),

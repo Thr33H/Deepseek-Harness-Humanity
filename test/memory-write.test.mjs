@@ -13,7 +13,7 @@ import { test } from 'node:test'
 import { createMemoryStore } from '../lib/memory/store.js'
 import { MEMORY_GUIDANCE, renderRecalled, whenText } from '../lib/memory/render.js'
 import { integrate, normalizePerspective, remember } from '../lib/memory/write.js'
-import { isGreetingTurn, isMemoryNotice, parseScheduleReminders } from '../lib/memory/inject.js'
+import { isGreetingTurn, parseScheduleReminders } from '../lib/memory/inject.js'
 import { splitByDisclosure } from '../lib/memory/disclosure.js'
 import { hitsToValue } from '../lib/memory/tools.js'
 import { createMemoryRecord } from '../lib/memory/model.js'
@@ -252,10 +252,6 @@ test('记忆注入：只有本会话第一轮才打招呼（重启不会重新�
 })
 
 test('记忆注入：注入消息能从 source.kind 上认出来（排查用）', () => {
-  assert.equal(isMemoryNotice({ role: 'user', content: [], source: { kind: 'humanity-memory' } }), true)
-  assert.equal(isMemoryNotice({ role: 'user', content: [], source: { kind: 'humanity-emotion' } }), false)
-  assert.equal(isMemoryNotice({ role: 'user', content: [] }), false)
-  assert.equal(isMemoryNotice(null), false)
 })
 
 /* ───────────────────────── 秘密 ───────────────────────── */

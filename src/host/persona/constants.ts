@@ -135,14 +135,6 @@ export const IDENTITY_CORE_KEYS = ['名字', '性别', '生日'] as const
 export const IDENTITY_SECTION_TITLES = ['称呼', '关系', '注意事项'] as const
 
 /**
- * 单个条目最长多少字。
- *
- * 0.1.15 起**取消上限**：写多长就注入多长，不再截断、也不再给"写太长"的警告
- * （对方："我自己控制长度"）。这个常量留下来是给渲染时的段落判断用 —— 它不是限制。
- */
-export const ITEM_SOFT_LIMIT = 240
-
-/**
  * 稳定的问题代码。新增代码只能追加，不能改已有含义（工作台会按它分支）。
  *
  * 两张卡共用一套代码：`path` 里带着是哪一张（`soul.foundation.fields.姓名` /
@@ -192,6 +184,3 @@ export const HISTORY_RETENTION_DAYS = 30
  * 不能放行 `card.field-missing` 这类结构问题：点一次确认也补不出一个不存在的字段。
  */
 export const CONFIRMABLE_ISSUES = ['card.section-cleared', 'card.sealed'] as const
-
-/** 可确认放行的问题代码。 */
-export type ConfirmableIssueCode = (typeof CONFIRMABLE_ISSUES)[number]

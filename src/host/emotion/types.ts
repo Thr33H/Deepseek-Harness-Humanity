@@ -149,7 +149,7 @@ export interface EmotionState {
    * 强度已经结算到的时刻。
    *
    * 这是整套机制**唯一的时钟**：不存在定时器，也没有"每次对话才走一格"的步进。
-   * 读的时候按 `now - settledAt` 一次算完，于是进程关机、功能模式待一周、
+   * 读的时候按 `now - settledAt` 一次算完，于是进程关机、一周没跑 Humanity 会话、
    * 甚至跨月不打开，都不会让衰减停住（`state.ts` 的 `settle` 逐条说明）。
    */
   settledAt: string

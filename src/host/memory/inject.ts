@@ -308,18 +308,6 @@ export function isGreetingTurn(turn: unknown): boolean {
 }
 
 /**
- * 这条消息是不是我们注入的记忆说明。
- *
- * 只用于排查：注入消息带 `source.kind`，会话日志里能按它找出来。
- * @param message - 会话里的一条消息。
- * @returns 是记忆注入的消息则为 `true`。
- */
-export function isMemoryNotice(message: unknown): boolean {
-  const source = (message as { source?: { kind?: unknown } } | undefined)?.source
-  return source !== null && typeof source === 'object' && (source as { kind?: unknown }).kind === MEMORY_SOURCE_KIND
-}
-
-/**
  * 装上记忆注入。
  * @param ctx - 本插件的上下文。
  * @param log - 日志门面。

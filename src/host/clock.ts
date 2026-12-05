@@ -101,15 +101,6 @@ export function canonicalZone(name: string): string | undefined {
 }
 
 /**
- * 这个字符串能不能当 IANA 时区用。
- * @param name - 候选时区名。
- * @returns 可用时为 `true`。
- */
-export function isKnownTimeZone(name: string): boolean {
-  return canonicalZone(name) !== undefined
-}
-
-/**
  * 这一刻在某个时区里是几号几点（给人看的一句话）。
  *
  * 显式带 `timeZone`，不依赖进程当前时区：即便进程还没切过来，这里算出的也是**目标时区**的时间。

@@ -1,5 +1,5 @@
 /**
- * 沉浸模式下把情绪**接进这一轮对话**（`agent/pre-step`）。
+ * 把情绪**接进这一轮对话**（`agent/pre-step`），只对跑 Humanity 预设的会话生效。
  *
  * ### 为什么走 pre-step 而不是系统提示词
  *
@@ -10,8 +10,8 @@
  *
  * ### 三条纪律
  *
- * 1. **只在沉浸模式**：会话跑的是 `Humanity 功能` 时整条路径直接返回（用户 2026-11-17 定：
- *    功能模式不读不写不算）。判断用 `presetOfAgent` —— 与净室 guard **同一个事实源**。
+ * 1. **只认 Humanity 会话**：跑别的预设时整条路径直接返回（用户 2026-11-17 定：
+ *    别人的会话不读不写不算）。判断用 `presetOfAgent` —— 与净室 guard **同一个事实源**。
  * 2. **跨档才说**：同一档位连续不重复注入，只有档位变了（或距上次超过
  *    {@link REFRESH_MS}）才补一条。这是"不到阈值藏着"的落点。
  * 3. **评估不阻塞对话**：判断是异步补跑的（`void`），这一轮先用**上一轮**留下的状态。
@@ -220,7 +220,7 @@ export function installEmotionInjection(ctx: Context, log: Log, deps: EmotionInj
       const { agent, step } = (payload ?? {}) as { agent?: unknown; step?: number }
       // 只对主 Agent 生效（子代理不该带着别人的心情干活）。
       if (agent === null || typeof agent !== 'object' || !isMainAgent(agent)) return decision
-      // **功能模式完全不介入**：这是用户定的边界，也是"人格魅力但不被情绪左右"的落点。
+      // **只对 Humanity 会话生效**：这是用户定的边界，也是"人格魅力但不被情绪左右"的落点。
       if (presetOfAgent(agent, ctx) !== HUMANITY_PRESET_ID) return decision
       if (!deps.enabled()) return decision
 
@@ -265,6 +265,6 @@ export function installEmotionInjection(ctx: Context, log: Log, deps: EmotionInj
     }
   })
 
-  log.info('情绪注入已接入（只在 Humanity 沉浸模式下生效，跨档才注入）')
+  log.info('情绪注入已接入（只在 Humanity 会话里生效，跨档才注入）')
   return off
 }

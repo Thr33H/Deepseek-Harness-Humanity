@@ -199,7 +199,7 @@ export interface RoomDeps {
    */
   selectPreset?(agent: unknown): Promise<boolean>
   /**
-   * 把「Humanity 沉浸」装到**恢复出来的** agent 上（宿主 `agentPresets.mount` 的窄面）。
+   * 把 Humanity 预设装到**恢复出来的** agent 上（宿主 `agentPresets.mount` 的窄面）。
    *
    * 为什么恢复时要装：重启之后 agent 是重建的，预设不会自动回来 —— 宿主自己的会话控制器
    * 恢复时也是先 `composeAgent(...)` 再 `resume({ setup })`（见 rc.5 的

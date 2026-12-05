@@ -19,7 +19,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { canonicalZone, installClock, isKnownTimeZone, localTimeIn } from '../lib/clock.js'
+import { canonicalZone, installClock, localTimeIn } from '../lib/clock.js'
 
 /** 当前进程解析出的时区（用来在结束时还原）。 */
 const originalZone = new Intl.DateTimeFormat('en-US').resolvedOptions().timeZone
@@ -154,17 +154,13 @@ test('时区名归一：认得出真实 IANA 名与别名，认不出的返回 u
   assert.equal(canonicalZone('Asia/Shanghai'), 'Asia/Shanghai')
   assert.equal(canonicalZone('Asia/Chongqing'), 'Asia/Shanghai')
   assert.equal(canonicalZone('Etc/UTC'), 'UTC')
+  assert.equal(canonicalZone('UTC'), 'UTC')
+  assert.equal(canonicalZone('America/New_York'), 'America/New_York')
   assert.equal(canonicalZone('Asia/Nowhere'), undefined)
   assert.equal(canonicalZone('上海'), undefined)
+  assert.equal(canonicalZone('Mars/Olympus'), undefined)
+  assert.equal(canonicalZone(''), undefined)
   assert.equal(canonicalZone('   '), undefined)
-})
-
-test('时区校验：空串与瞎编的名字一律不认', () => {
-  assert.equal(isKnownTimeZone('Asia/Shanghai'), true)
-  assert.equal(isKnownTimeZone('UTC'), true)
-  assert.equal(isKnownTimeZone('America/New_York'), true)
-  assert.equal(isKnownTimeZone(''), false)
-  assert.equal(isKnownTimeZone('Mars/Olympus'), false)
 })
 
 test('按指定时区格式化时间，不看进程时区', () => {
