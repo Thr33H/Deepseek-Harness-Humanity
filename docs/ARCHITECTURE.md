@@ -127,11 +127,11 @@ TA房间跑在 DSH 的 `workspace-write` 下，cwd 是TA的目录 —— 本子�
 | 内容 | 存在哪 | 兼容策略 |
 |---|---|---|
 | 灵魂 / 身份两张卡 | 同库文档表：`humanity-soul` / `humanity-identity` | 各自一个修订号；缺字段回退默认值；**旧版 `humanity-persona` 不迁移**（0.11.0 起两卡从零开始） |
-| TA的生日（年龄校准） | `$DSH_HOME/settings.yaml` 顶层 `birthday` | 空串 = 按封存时刻算；出生流程会写一次 |
+| TA的生日（年龄校准） | 顶层配置项 `birthday`，写进插件自己的设置命名空间（`deps.setBirthday`） | 空串 = 按封存时刻算；出生流程会写一次 |
 | 人格历史 | 同库 `persona_history` | 有保留期，默认 30 天；两张卡共用一个接收方，路径带 `soul.` / `identity.` 前缀 |
 | TA自己的时间（状态、日记、归档、材料本子、投递记录） | 同库**文档表**：`humanity-evolution-state` / `humanity-diary` / `humanity-diary-archive` / `humanity-evolution-notes` / `humanity-evolution-tell` / `humanity-persona-grow` | 整份写回；缺字段回退默认值。⚠️ 状态键**不许**与工作台命名空间同名（`humanity-evolution`），否则投影会把状态覆盖掉 |
 | TA的作品 | 默认 `$DSH_HOME/humanity/room/`（**可在自进化页改**：填名字 → `humanity/rooms/<名字>`，或填完整路径）；填了会登记成工作区并挂上TA的会话 | 不进插件包目录（升级整包替换会删掉）；只读一扇窗，工作台可预览与下载 |
-| 模块开关、记忆策略、调度与预算 | `$DSH_HOME/settings.yaml` 的 `humanity` 段 | 旧数据缺新字段时回退默认值，不炸命名空间注册 |
+| 模块开关、记忆策略、醒来次数与间隔、房间位置 | 插件自己的设置命名空间（与两张卡同一份存储），**不在 `settings.yaml` 里** | 旧数据缺新字段时回退默认值，不炸命名空间注册 |
 
 设计目标：**升级零迁移、默认值不漂移、老数据永远读得动。**
 
