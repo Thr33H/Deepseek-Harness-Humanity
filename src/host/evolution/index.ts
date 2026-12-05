@@ -36,7 +36,7 @@ import {
   type DayMaterial,
 } from './diary.js'
 import { capabilityLines, describeCapabilities, visibleToolNames, roomToolNames } from './capabilities.js'
-import { channelAlive, ensureChannel, noteActivity, pickReminders, purgeLegacyTellChannels, sayItNow, sendViaCard, sessionIdle } from './delivery.js'
+import { channelAlive, ensureChannel, noteActivity, pickReminders, sayItNow, sendViaCard, sessionIdle } from './delivery.js'
 import { settleWakeState, sleepGapSeconds } from './lifecycle.js'
 import {
   continuityOf,
@@ -1656,7 +1656,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
    * 再调一次留话工具 —— 真机 2026-12-02 就这么每 5 分钟一圈（见 `delivery.ts` 的说明）。
    */
   const deliverTell = async (): Promise<void> => {
-    void purgeLegacyTellChannels(roomDeps).catch(() => {})
     if (!moduleEnabled()) return
     const documents = deps.documents()
     if (documents === undefined) return

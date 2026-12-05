@@ -76,27 +76,6 @@ export const CHANNEL_TITLES: Readonly<Record<ChannelKind, string>> = {
 }
 
 /**
- * 旧版本给「TA主动找你说一句」建过的卡片标题。
- *
- * 那些卡片是"2099 年才到点"的空壳，现在已经没有人投递它们；留着只会在
- * 「自动化任务」列表里挂一条谁也不认识的记录，所以升级后清掉。
- *
- * 2026-12-03：把界面里的「她」改成「TA」时，这一串也改了名。**旧的标题必须留着** ——
- * 否则升级之后，老账号里那张旧卡就再也没人认识、也没人清。
- */
-const LEGACY_TELL_TITLES: readonly string[] = ['她主动找你说一句', 'TA主动找你说一句']
-
-/**
- * 旧版本的通道标题（2026-12-03「她」→「TA」改名之前）。
- *
- * 认领时把它们当废卡清掉：旧卡是停着的空壳，留着会在「自动化任务」里多出两条谁也不认的记录。
- */
-const LEGACY_CHANNEL_TITLES: Readonly<Record<ChannelKind, readonly string[]>> = {
-  wake: ['她自己的时间'],
-  collect: ['她该写日记了'],
-}
-
-/**
  * 找一条已有通道（按标题认领），找不到就建一条"2099 年才到点"的。
  *
  * 认领的纪律：
@@ -131,11 +110,6 @@ export async function ensureChannel(
     for (const task of tasks) {
       const fields = taskFields(task)
       if (fields.id === '') continue
-      // 旧标题（「她自己的时间」那一代）：直接当废卡清掉，不认识也不留着。
-      if (LEGACY_CHANNEL_TITLES[kind].includes(fields.title)) {
-        stale.push(fields.id)
-        continue
-      }
       if (fields.title !== title) continue
       /**
        * 只认"停着的"卡片（`rrule` = 2099 才到点的那种）。
@@ -178,7 +152,7 @@ export function pickReminders(
   sessionId: string,
 ): { title: string; at: string; kind: string }[] {
   if (sessionId === '') return []
-  const channelTitles = new Set<string>([...Object.values(CHANNEL_TITLES), ...LEGACY_TELL_TITLES, ...Object.values(LEGACY_CHANNEL_TITLES).flat()])
+  const channelTitles = new Set<string>(Object.values(CHANNEL_TITLES))
   return tasks
     .map((task) => taskFields(task))
     .filter((field) => field.sessionId === sessionId && field.title !== '' && !channelTitles.has(field.title))
@@ -242,33 +216,6 @@ export async function sendViaCard(
 export async function channelAlive(deps: RoomDeps, taskId: string): Promise<boolean> {
   if (taskId === '') return false
   return (await inspectRoom(deps, taskId)) !== undefined
-}
-
-/** 旧卡片清过一次就够了（清干净之后不再读任务表）。 */
-let legacyTellPurged = false
-
-/**
- * 清掉旧版本给「TA主动找你说一句」建过的卡片。
- *
- * 只删标题对得上的那一种：它是我们自己的空壳，不是TA给你排的提醒。
- * 任务表还读不到时不算清过 —— 下一次心跳再试。
- * @param deps - 房间外部事实。
- */
-export async function purgeLegacyTellChannels(deps: RoomDeps): Promise<void> {
-  if (legacyTellPurged) return
-  const service = deps.schedule()
-  if (service === undefined) return
-  let tasks: readonly unknown[]
-  try {
-    tasks = await service.catalog()
-  } catch {
-    return
-  }
-  for (const task of tasks) {
-    const fields = taskFields(task)
-    if (LEGACY_TELL_TITLES.includes(fields.title)) await deleteTask(deps, fields.id)
-  }
-  legacyTellPurged = true
 }
 
 /**
