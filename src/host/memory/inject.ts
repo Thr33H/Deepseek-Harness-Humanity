@@ -253,9 +253,10 @@ export interface MemoryInjectionDeps {
  * `undefined`，构造注入消息那一步静默失败 —— 现象是"记忆被算作想起过（`recalled` 加一），
  * 但TA这一轮什么都没看到"（2026-11-21 真机）。
  *
- * 而那个函数在运行时只是**纯数据构造**（`dsh-llm/lib/index.js` 第 60 行）：
- * `{ ...input, role: 'user', id: brandString(randomUUID()) }` 再深冻结，而 `brandString` 是恒等函数
- * （`dsh-brand/lib/index.js` 第 20 行）。抄这十行比依赖一个解析不到的包稳。
+ * 而那个函数在运行时只是**纯数据构造**（对着 0.2.2-rc.5 核过）：
+ * `createUserMessage` 把 `{ ...input, role: 'user' }` 交给 `createMessage`，后者做
+ * `deepFreeze(structuredClone({ ...input, id: brandString(randomUUID()) }))`；
+ * 而 `dsh-brand` 的 `brandString` 是恒等函数。抄这十行比依赖一个解析不到的包稳。
  * @param input - 正文与来源标记。
  * @returns 一条可追加进 `messages` 的用户消息。
  */

@@ -7,16 +7,17 @@
  * 从 `evolution/llm.ts` 提上来的理由就是第二个使用方出现了 —— 后台调用这件事与"整理会话"
  * 无关，它只关心"用谁的模型、怎么收结果"，留在 evolution 下会让情绪模块反向依赖自进化。
  *
- * ### 对着 DSH 0.1.5-rc.2 核实过的事实（升级时按 DEV-PLAN §3 的行号重核）
+ * ### 对着 DSH 0.2.2-rc.5 核实过的事实（**按符号名重核，别记行号** —— 行号每个版本都会漂）
  *
- * 1. `ctx.llm.stream(options)` 是官方公开的模型调用口（编译 `dsh-llm/lib/types/index.d.ts:406`）；
- *    第一方 `dsh-session-title-llm` 就用它做辅助调用（`createUserMessage` + `for await`，
- *    源码 `packages/session/session-title-llm/src/index.ts:255,281`）——本文件是同一模式的窄化。
- * 2. `GenerateOptions.purpose` 只接受 `'compaction' | 'session-title'`（源码 `types.ts:525`），
- *    后台调用**留空不传**：伪造 purpose 会让重试/回放语义张冠李戴。
- * 3. 消息必须用 `createUserMessage` 造（内部赋 id 并冻结，编译 `dsh-llm/lib/index.js:37-53`）——
+ * 1. `ctx.llm.stream(options)` 是官方公开的模型调用口（`dsh-llm` 的 `LlmService.stream`，
+ *    返回 `AsyncIterable<StreamChunk>`）；第一方 `dsh-session-title-llm` 就用它做辅助调用
+ *    （`createUserMessage` + `for await`）—— 本文件是同一模式的窄化。
+ * 2. `GenerateOptions.purpose` 是**可扩充**的辅助用途（`LlmRequestPurposeMap` 由产出方包各自
+ *    合并声明，0.2.2-rc.5 里基础包是空的），不再是写死的两个字面量。
+ *    后台调用仍**留空不传**：伪造 purpose 会让重试/回放语义张冠李戴。
+ * 3. 消息必须用 `createUserMessage` 造（`dsh-llm` 的 message 模块，内部赋 id 并冻结）——
  *    手搓消息对象缺 id 会被适配器的校验拒掉。包本身经 `loadOptional` 载入（G-002：缺席降级不抛）。
- * 4. 路由来自 `ctx.agentDefaultModel.currentSelection()`（编译 `dsh-agent-default-model/.../index.d.ts:47`），
+ * 4. 路由来自 `ctx.agentDefaultModel.currentSelection()`（`dsh-agent-default-model`），
  *    并用 `llm.listProviders()` 核验 provider 已注册——没配模型的部署**不猜不乱选**（P-046 同一精神）。
  *
  * 所有服务都 `ctx.get` 现读不缓存（快照语义，服务后挂载也能用上），失败一律抛给调用方
@@ -46,7 +47,7 @@ export interface TokenUsageLike {
   outputTokens: number
 }
 
-/** `ctx.llm` 的窄面（stream + 路由核验用 listProviders；`LlmProviderInfo` = `{id, name}`，编译 `dsh-llm/lib/types/types.d.ts:180-185`——**路由键在 `id` 不在 `provider`**，2026-09-25 TEST 真机抓住的字段名错误）。 */
+/** `ctx.llm` 的窄面（stream + 路由核验用 listProviders；`LlmProviderInfo` = `{id, name}`，见 `dsh-llm` 的 types 模块 ——**路由键在 `id` 不在 `provider`**，2026-09-25 TEST 真机抓住的字段名错误）。 */
 export interface LlmLike {
   stream(options: unknown): AsyncIterable<StreamChunkLike>
   listProviders(): Array<{ id: string; name?: string }>

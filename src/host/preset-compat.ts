@@ -12,9 +12,8 @@
  * ### ⚠️ 探测必须带 **agent 作用域**（本节是 round 45 的漏洞修正）
  *
  * preset 的 complete 段注册在 **agent 作用域**里（preset 组合在 agent 的 scoped ctx 下 apply；
- * 作用域 key 就是 agent 本身 —— `packages/core/agent-loop/src/agent.ts:129`
- * `this.scope = createScope(loopCtx, this)`）。而 `assemble()` **不带 scope 时只看全局层**
- * （`ScopedLayers.chainLayers(undefined)` 返回空；`packages/core/scope/src/store.ts:192-199`）。
+ * 作用域 key 就是 agent 本身 —— agent-loop 里那句 `this.scope = createScope(loopCtx, this)`）。
+ * 而 `assemble()` **不带 scope 时只看全局层**（`ScopedLayers.chainLayers(undefined)` 返回空）。
  * 所以"注册后立刻全局装配一次"永远看不到 agent 作用域里的 complete 段 ——
  * 真机极简模式下警告条因此**从来不会出现**。探测必须问对作用域。
  *
