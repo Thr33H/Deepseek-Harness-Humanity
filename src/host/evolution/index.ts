@@ -154,13 +154,6 @@ export interface EvolutionDeps {
    */
   appraiseOwn?(text: string): Promise<{ kind: string; count: number; targets: string[] } | void>
   /**
-   * 往记忆里记一件事（睡前收账用）。
-   *
-   * 必须走记忆模块自己的写入路径（去重、视角归一化），不直接写表 ——
-   * 旧引擎就是"绕过记忆直接 put"，结果时间与感受都是错的。
-   */
-  remember?(what: string, about: string): Promise<void>
-  /**
    * 这一天过完，TA自己整理一遍信息层。
    *
    * 由宿主转到人格模块（自进化不 import 人格）：候选队列、相似合并、门槛与写入都在那边。
