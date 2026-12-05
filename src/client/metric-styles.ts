@@ -29,19 +29,6 @@ export const metricRow: CSSProperties = {
 }
 
 /**
- * 指标名：次要色，让右侧的取值成为视觉落点。
- *
- * `nowrap + flexShrink:0`：**字段名永远不折行**。右侧内容一长，flex 就会把左边的名字
- * 压成一列竖字（"TA留 / 的话"），读起来像两个字段（用户 2026-11-30 指出）。
- */
-export const metricLabel: CSSProperties = {
-  margin: 0,
-  color: 'var(--dsw-alias-label-secondary)',
-  whiteSpace: 'nowrap',
-  flexShrink: 0,
-}
-
-/**
  * 总览页的取值：比标签稍大、且加粗（用户 2026-09-26 —— 左侧一行小字、右侧一个醒目取值）。
  *
  * 2026-11-30 从 17 收到 15：17 比卡片标题（16）还大，一屏里"值"压过了"标题"，
@@ -56,7 +43,12 @@ export const metricValueStrong: CSSProperties = {
   color: 'var(--dsw-alias-label-primary)',
 }
 
-/** 总览页的指标名：比取值小一号，让视觉落点落在右侧的值上。永不折行（见 `metricLabel`）。 */
+/**
+ * 总览页的指标名：比取值小一号，让视觉落点落在右侧的值上。
+ *
+ * `nowrap + flexShrink:0`：**字段名永远不折行**。右侧内容一长，flex 就会把左边的名字
+ * 压成一列竖字（"TA留 / 的话"），读起来像两个字段（用户 2026-11-30 指出）。
+ */
 export const metricLabelSmall: CSSProperties = {
   margin: 0,
   fontSize: 13,
