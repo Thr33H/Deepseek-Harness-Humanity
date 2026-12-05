@@ -1159,6 +1159,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      * `nextAt` 到点之后由心跳把"TA自己的时间"那张卡片跑起来，提示词那一刻现写。
      */
     const nextAt = new Date(Date.parse(at) + gap * 1000).toISOString()
+    diag('wake:settled', { dayKey: after.dayKey, dayCount: after.dayCount, gapSeconds: gap, nextAt })
     // 提醒已经进下一次唤醒词：从现在起TA知道这件事了（不再天天念）。
     await close.markNoticed(documents, close.unnoticedDiary(documents), at)
     // 这一轮的"上次"已经用掉了：TA马上会产出新的。
@@ -1456,6 +1457,18 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
    * @param documents - 文档表。
    * @param state - 现在的状态（心跳刚读的那份）。
    */
+  /**
+   * 临时诊断（2026-12-05，定位完就删）。
+   *
+   * 为什么直写 stderr：插件的正常日志进不了 `docker logs`，而这条链（到点 → 投递 → 记账）
+   * 出问题时现场只活几秒，事后再看什么都没了。只写一行、不改行为。
+   * @param event - 事件名（方便 grep）。
+   * @param fields - 现场的关键字段。
+   */
+  const diag = (event: string, fields: Record<string, unknown>): void => {
+    console.error('[humanity-diag]', JSON.stringify({ event, at: new Date().toISOString(), ...fields }))
+  }
+
   const fireDueWake = async (documents: DocumentStore, state: EvolutionStateDoc): Promise<void> => {
     if (runtime.waking) return
     if (state.roomSessionId === '') return
@@ -1481,7 +1494,16 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     // `nextAt` 空 = 没有承诺（例如今天不再醒），不是"马上醒"。
     if (state.nextAt === '' || !Number.isFinite(Date.parse(state.nextAt))) return
     if (Date.parse(state.nextAt) > Date.now()) return
-    if (!sessionIdle(roomDeps, state.roomSessionId)) return
+    const idle = sessionIdle(roomDeps, state.roomSessionId)
+    if (!idle) return
+    diag('wake:fire', {
+      nextAt: state.nextAt,
+      dayCount: state.dayCount,
+      energy: Math.round(state.energy),
+      sleepingSince: state.sleepingSince,
+      pausedForBusy: runtime.pausedForBusy,
+      taskId,
+    })
     runtime.waking = true
     try {
       const at = new Date().toISOString()
@@ -1495,6 +1517,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         describeCapabilities(state.capabilities, deps.userName?.() ?? ''),
       )
       const sent = await sendViaCard(roomDeps, taskId, state.roomSessionId, prompt)
+      diag('wake:sent', { ok: sent.ok, reason: sent.reason ?? '', promptLength: prompt.length })
       if (!sent.ok) {
         await patchState(documents, { lastError: `TA的时间投不出去：${sent.reason ?? '未知原因'}` })
         log.warn(`"TA自己的时间"投不出去（${sent.reason ?? '未知原因'}）`)
@@ -1511,7 +1534,9 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
        */
       await updateState(documents, (current) => {
         const gap = gapSeconds(current, at)
-        return { ...current, nextAt: gap === undefined ? '' : new Date(Date.parse(at) + gap * 1000).toISOString() }
+        const next = gap === undefined ? '' : new Date(Date.parse(at) + gap * 1000).toISOString()
+        diag('wake:nextAt-written', { from: current.nextAt, to: next, gapSeconds: gap ?? null, dayCount: current.dayCount })
+        return { ...current, nextAt: next }
       })
       log.info('到点了：跑"TA自己的时间"那张卡片（TA那边是空闲的）')
     } catch (error) {
@@ -1795,6 +1820,9 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      * 重排那份**旧快照**会把记账写下的"今天第几次 / 上一次醒"整个盖掉（TA醒了，账没记上）。
      */
     const isWake = cleaned.some(isWakeMessage)
+    if (step === 1 && inRoom) {
+      diag('pre-step', { isWake, messages: cleaned.length, sessionId })
+    }
     if (!isWake && documents !== undefined) {
       // 房间还没排上就借这一轮再试：会话服务可能比我们挂得晚（失败原因已写在状态文档里）。
       const state = readState(documents)
