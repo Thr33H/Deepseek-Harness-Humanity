@@ -10,7 +10,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { appraiseOwnExperience } from '../lib/emotion/appraise.js'
-import { toolTextOf } from '../lib/evolution/index.js'
+import { toolTextOf } from '../lib/evolution/messages.js'
 
 /** 她此刻的状态（空状态就够：评估器只需要一个起点）。 */
 const STATE = {

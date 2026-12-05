@@ -43,7 +43,7 @@ import {
   isScheduleMessage,
   isWakeMessage,
   withoutScheduleNoise,
-} from '../lib/evolution/index.js'
+} from '../lib/evolution/messages.js'
 import { WAKE_MARKER } from '../lib/evolution/constants.js'
 
 /** 不打印的日志门面。 */
