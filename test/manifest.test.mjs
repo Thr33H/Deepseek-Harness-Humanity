@@ -62,10 +62,10 @@ test('组合补丁：插入插件行 + 停三段噪音 + 默认预设 + 替换 s
   assert.equal(typeof row.id, 'string')
   assert.equal(row.disabled, undefined)
 
-  // 身份层替换行：关掉第一方身份声明，persona 前缀置空；suffix（工作目录事实）保留。
+  // system-prompt 替换行：关掉第一方身份声明，persona 前缀置空；suffix（工作目录事实）保留。
   assert.equal(identityLayer.id, 'system-prompt')
-  assert.equal(identityLayer.config.includeHarnessIdentity, false, '第一方身份声明必须在配置层关掉（信息是唯一自我认知）')
-  assert.equal(identityLayer.config.personaPrefix, '', '全局 persona 前缀置空（各 preset 的前缀由宿主身份层在 waterfall 摘除）')
+  assert.equal(identityLayer.config.includeHarnessIdentity, false, '第一方身份声明必须在配置层关掉（人格卡是唯一自我认知）')
+  assert.equal(identityLayer.config.personaPrefix, '', '全局 persona 前缀置空（各预设自己的前缀由那一行 persona 的 config 决定）')
   assert.match(identityLayer.config.personaSuffix, /cwd/, '工作目录是事实不是身份，必须保留')
 
   // 两段宿主平面噪音（2026-11-14）：它们不在任何 preset 里，只能在补丁层整行停掉。
