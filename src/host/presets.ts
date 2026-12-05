@@ -89,9 +89,9 @@ const COMPACTION_GROUP: Entry = {
  */
 export function humanityPlugins(): Entry[] {
   return [
-    // 前缀交给 humanity 的身份层处理；这里显式置空，避免 preset 自带那句 "coding agent"。
-    // 后缀也要清空：它的默认内容里用了 {{cwd}}，而这个 DSH 版本只注册 provider/model ——
-    // 留着它每一轮都会报 unknown prompt variable，整轮失败（真机 2026-11-26）。
+    // 前缀置空：预设自带那句 "coding agent" 会把人格卡降格成"角色扮演"
+    // （2026-09-25 真机取证）。"她是谁"由 humanity 自己注入（见 `persona/prompt.ts`）。
+    // 后缀不动：它默认是工作目录那句事实，由 `cordis.patch.yml` 的 system-prompt 那行统一给。
     { id: 'persona', name: '@deepseek-ai/dsh-persona', config: { prefix: '' } },
     { id: 'agent-instructions', name: '@deepseek-ai/dsh-agent-instructions', config: { maxBytes: 65536 } },
     { id: 'time-context', name: '@deepseek-ai/dsh-time-context' },

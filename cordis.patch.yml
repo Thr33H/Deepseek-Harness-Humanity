@@ -28,7 +28,7 @@
   disabled: true
 
 # 默认预设指向 humanity 自己注册的那个（见 src/host/presets.ts）。
-# 同一 id 在未封存/已封存时是两套清单，所以这里只需要指向它，不用按状态分叉。
+# 2026-12-05 起只有一个 `humanity` 预设（能力不随封存状态变），所以这里就是一句指路。
 - id: agent-preset-registry
   config:
     default: humanity
@@ -37,8 +37,8 @@
 # 关掉 DSH 第一方身份声明，让人格卡成为唯一自我认知。
 #   - includeHarnessIdentity: false 摘掉全局 `harness:identity` 段
 #     （"You are an AI agent powered by DeepSeek Harness."）；
-#   - personaPrefix 置空：全局 deployment persona 前缀在渲染时落空；各 preset 自己的
-#     前缀注册在 agent 作用域、配置够不着，由宿主身份层在 assemble waterfall 里按名摘除；
+#   - personaPrefix 置空：全局 deployment persona 前缀在渲染时落空；
+#     各预设自己的前缀由该预设的 persona 行决定（humanity 那一行也置空了，见 presets.ts）；
 #   - personaSuffix 逐字保留：工作目录是**事实**不是身份。
 # patch 替换目标行的**整个 config**，故三个键必须一起重述（与 dsh-web-app 补丁同方言）。
 - id: system-prompt
