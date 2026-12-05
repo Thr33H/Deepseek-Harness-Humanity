@@ -315,7 +315,9 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     console.error(`[humanity] 挂预设失败：${reason}`)
     const documents = deps.documents()
     if (documents === undefined) return
-    void patchState(documents, { lastError: `预设没挂上：${reason}` })
+    void patchState(documents, { lastError: `预设没挂上：${reason}` }).catch((error: unknown) => {
+      log.warn('没能把"预设没挂上"记进状态（只影响工作台显示）', error)
+    })
   }
 
   const roomDeps: RoomDeps = {
@@ -1537,7 +1539,9 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     if (gated === undefined) return
     const gatedState = readState(gated)
     // TA自己的时间到点了没有（卡片不会自己响，只能由这里跑）。
-    void fireDueWake(gated, gatedState)
+    void fireDueWake(gated, gatedState).catch((error: unknown) => {
+      log.warn('检查"TA自己的时间"是否到点时出错', error)
+    })
     if (
       gatedState.settling !== ''
       && gatedState.collectAt === ''
