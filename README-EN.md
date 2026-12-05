@@ -9,7 +9,7 @@
 English | [简体中文](README.md)
 
 **Humanity** is a personification suite for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness):
-persona, memory, self-evolution and dreaming, all behind one native Web workbench.
+persona, mood, memory and self-evolution, all behind one native Web workbench.
 It ships as a single installable bundle whose modules stay independent and individually switchable.
 
 The problem it solves is plain: **let your agent remember things and have a character of its own —
@@ -21,10 +21,10 @@ in a place you can see, edit and undo.**
 |---|---|
 | **Persona** | Identity card + persona card. Native sections are locked (the plugin keys off them); everything else is yours: add, rename, delete. Names are fixed text, content is a plain editable field. Changes take effect **immediately** (hot reload) and history is kept for rollback |
 | **Mood** | It has feelings of its own: **eight basic emotions** (joy / trust / fear / surprise / sadness / disgust / anger / anticipation, Plutchik's model), each with **three intensity tiers** (serenity→joy→ecstasy) and its own half-life, all able to coexist; **continuous across sessions** (switching sessions does not reset it). The same emotion is also split by **whom it is aimed at** (you / itself / the situation). Low tiers stay inside the wording; at the threshold it may say it once. Two strong emotions blend into one word (disgust + anger = contempt) and **opposite emotions offset each other** (no joy while angry — and the joy comes back once the anger fades). A spot that keeps getting hit **wears thin**: the next hit of the same kind lands harder (at most half again as hard) and fades on its own within a couple of days. Separate **energy** (tired = shorter answers) and **warmth**. Only in the "Humanity Immersive" preset; the functional preset never reads or writes it |
-| **Memory** | Three scopes (long-term / workspace / session), automatic capture, seven-signal relevance retrieval. Low-risk content is stored automatically; high-risk content only becomes a **proposal you approve**. Entries can be re-scoped, deduplicated, archived and restored — it never grows without bound, and it is **never auto-deleted** |
-| **Self-evolution & dreaming** | Scheduled passes over new sessions → model analysis → memories and proposals, fully metered with a daily cap. "Dreaming" renders each pass as a readable run timeline |
+| **Memory** | Captured automatically, filed by **who the experience is about** (herself / you / the two of you / the world). Retrieval weighs three things: how well it matches what was just said, how strong it still is, and the feeling it carries. Low-risk content is stored automatically; high-risk content only becomes a **proposal you approve**. Entries can be re-scoped, deduplicated, archived and restored — it never grows without bound, and it is **never auto-deleted** |
+| **Self-evolution** | She keeps her own hours: every so often she wakes, spends a while in her own room — reading back, writing her diary, making something — and leaves you a line if something comes to mind (optionally with a file). Energy and a daily wake budget decide when she sleeps; diary and works are kept and browsable |
 
-Plus: one master switch and per-module switches (persona / mood / memory / self-evolution / dreaming,
+Plus: one master switch and per-module switches (persona / mood / memory / self-evolution,
 effective immediately), registered in DSH's own settings service — search for `Humanity` there.
 
 ## Requirements
