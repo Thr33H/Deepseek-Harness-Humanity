@@ -30,7 +30,7 @@ import { defineMemoryTools } from './tools.js'
 import { remember } from './write.js'
 import type { MemoryAbout } from './constants.js'
 import { MEMORY_GUIDANCE } from './render.js'
-import type { MemoryCharacter, MemoryFeeling, MemoryMood, MemoryRecord } from './types.js'
+import type { MemoryFeeling, MemoryMood, MemoryRecord } from './types.js'
 
 export { MEMORY_GUIDANCE }
 export { MEMORY_RECALL_TOOL, MEMORY_REMEMBER_TOOL } from './constants.js'
@@ -62,12 +62,6 @@ export interface MemoryDeps {
   onRecalled?(records: readonly MemoryRecord[]): void
   /** 对方叫什么（被窥探之后TA记的那一笔要用名字）。 */
   userName?(): string
-  /**
-   * TA的性格（被窥探之后的反应强度由它定）。
-   *
-   * 读不到时传 `undefined`，反应退回基准值 —— 那不等于"TA很稳定"。
-   */
-  character?(): MemoryCharacter | undefined
   /** 生效时区（"昨天/今天"按它算日历日；读不到就按 24 小时）。 */
   timeZone?(): string | undefined
   /** 情绪种类 → 人话（工作台要显示"当时：害怕"）。 */
@@ -198,7 +192,6 @@ export function installMemory(ctx: Context, log: Log, deps: MemoryDeps): MemoryM
   const section = installMemorySection(ctx, log, {
     store,
     userName: deps.userName,
-    character: deps.character,
     feltLabel: deps.feltLabel,
     dormant: deps.dormant,
   })

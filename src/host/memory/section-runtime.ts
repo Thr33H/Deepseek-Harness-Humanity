@@ -21,7 +21,7 @@ import {
   type MemoryStatsView,
   type RecallView,
 } from './section-doc.js'
-import type { MemoryCharacter, MemoryHit, MemoryRecord } from './types.js'
+import type { MemoryHit, MemoryRecord } from './types.js'
 
 /** 投影需要的外部事实。 */
 export interface MemorySectionDeps {
@@ -38,12 +38,6 @@ export interface MemorySectionDeps {
    * 将来多个人就会串成一团（2026-11-21 定下的视角规则）。
    */
   userName?(): string
-  /**
-   * TA的性格（只取用得上的两根轴）。
-   *
-   * 缺席时反应强度退回基准值 —— 人格模块没开、或还没初始化，都不该让TA"没有反应"。
-   */
-  character?(): MemoryCharacter | undefined
   /**
    * 情绪种类 → 人话（"fear" → "害怕"）。
    *

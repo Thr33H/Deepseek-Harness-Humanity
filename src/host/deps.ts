@@ -164,17 +164,6 @@ export function memoryDeps(settings: SettingsBridge, state: HostState, clock?: C
       const target = doc?.sections?.find((section) => section.title === '称呼')
       return pickUserName(target?.items?.[0] ?? '')
     },
-    // TA的性格：被窥探之后的反应强度由这两根轴定（见 `memory/reaction.ts`）。
-    // 人格模块没开、或性格还没初始化时返回 undefined —— 记忆侧退回基准反应，
-    // **不是**替TA假设一个性子（那等于悄悄改了TA的底色）。
-    character: () => {
-      const axes = state.persona?.soul.read()?.character?.axes ?? []
-      const valueOf = (key: string): number | undefined => axes.find((axis) => axis.key === key)?.value
-      const stability = valueOf('stability')
-      const agreeableness = valueOf('agreeableness')
-      if (stability === undefined || agreeableness === undefined) return undefined
-      return { stability, agreeableness }
-    },
     // 情绪种类 → 人话：借情绪模块那张表，记忆**不自己维护第二份**（两份词表早晚会分叉）。
     feltLabel: (kind) => EMOTION_LABELS[kind as EmotionKind] ?? kind,
   }

@@ -39,7 +39,7 @@
 | 她在自己的时间里写一句（工具） | `src/host/evolution/tool-tell.ts` → 写进 tell 文档（`pending` / `pendingShow`） |
 | 心跳到点投递 | `src/host/evolution/index.ts` 的 `deliverTell`（约 1809 行） |
 | 选"送到哪个会话" | 同一个函数：`state.talkSessionId`（她房间之外的、**对方最后说过话的那个会话**） |
-| 写进会话 | `src/host/evolution/delivery.ts` 的 `appendTellMessage`：合成一轮 `turn/start`+`step/start`+`assistant/message`+`step/end`+`turn/end`，网页可见 |
+| 让她说出来 | `src/host/evolution/delivery.ts` 的 `sayItNow`：叫醒那条会话、把原话交给她，**由宿主自己写这一轮**（0.11.19 起；早先"合成一轮"的做法会与宿主的轮次号撞车，把会话日志弄坏） |
 | "说话会话"怎么记的 | `src/host/evolution/index.ts` 约 1487 行：非房间会话来了用户消息，就把 `talkSessionId` 指过去 |
 | 她的房间会话 | `state.roomSessionId`（她自己的时间，**绝不能**当成投递目标） |
 
@@ -202,7 +202,7 @@ docker exec dsh-test sh -lc 'curl -fsS http://127.0.0.1:3080/ >/dev/null && echo
 | `src/host/evolution/tool-tell.ts` | 她写主动消息的工具（`humanity_tell_him`），参数 `text` / `show` |
 | `src/host/evolution/tell.ts` | 投递护栏：`canDeliver`、tell 文档形状（`lastReason` 现在也记"没发到聊天"） |
 | `src/host/evolution/index.ts` | `deliverTell`（写会话 → 交给渠道）、`talkSessionId` 记录、房间会话 `roomSessionId` |
-| `src/host/evolution/delivery.ts` | `appendTellMessage`（合成一轮写进会话）、`pickReminders`、`ensureChannel`（这是"自主卡片"的通道，别和"渠道"混淆） |
+| `src/host/evolution/delivery.ts` | `sayItNow`（叫醒会话让她自己说）、`pickReminders`、`ensureChannel`（这是"自主卡片"的通道，别和"渠道"混淆） |
 | `src/host/clock.ts` | 时间基准（只有一个来源：配置里的 `timeZone`） |
 | `src/host/tool-time-zone.ts` | 她改时区的工具 |
 | `src/host/config.ts` | 顶层配置：`deAi`、`independentJudgment`、`timeZone`、`modules` |
