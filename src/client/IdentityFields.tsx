@@ -20,7 +20,7 @@ import {
   cardItemId,
   identityEntryItemId,
   identityEntryRenameIssue,
-  type RenameIssue,
+  renameIssueKey,
 } from './persona-document.js'
 import type { IdentityWorkbenchController } from './persona-controller.js'
 import type { IdentityWorkbenchState } from './persona-state.js'
@@ -154,16 +154,6 @@ export function IdentitySectionList({
       })}
     </div>
   )
-}
-
-/** 改名被拦下时的文案键（与灵魂卡共用同一套 `RenameIssue` 码）。 */
-function renameIssueKey(
-  issue: RenameIssue,
-): 'persona.rename.empty' | 'persona.rename.unchanged' | 'persona.rename.reserved' | 'persona.rename.duplicate' {
-  if (issue === 'empty') return 'persona.rename.empty'
-  if (issue === 'unchanged') return 'persona.rename.unchanged'
-  if (issue === 'reserved') return 'persona.rename.reserved'
-  return 'persona.rename.duplicate'
 }
 
 /** 词条值那一格：多行框（可往下拖），与灵魂卡的字段值同一套手感。 */

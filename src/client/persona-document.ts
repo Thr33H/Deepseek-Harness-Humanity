@@ -399,3 +399,18 @@ export function isDirty<T>(card: CardShape<T>, state: { readonly draft: T; reado
 export function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
+
+/** 改名被拦下时的文案键（两张卡共用同一套 `RenameIssue` 码）。
+ *
+ * 写成显式分支而不是拼字符串：字典座位是编译期带类型的，拼出来的键不在字面量集合里。
+ * @param issue - 问题码。
+ * @returns 文案键。
+ */
+export function renameIssueKey(
+  issue: RenameIssue,
+): 'persona.rename.empty' | 'persona.rename.unchanged' | 'persona.rename.reserved' | 'persona.rename.duplicate' {
+  if (issue === 'empty') return 'persona.rename.empty'
+  if (issue === 'unchanged') return 'persona.rename.unchanged'
+  if (issue === 'reserved') return 'persona.rename.reserved'
+  return 'persona.rename.duplicate'
+}

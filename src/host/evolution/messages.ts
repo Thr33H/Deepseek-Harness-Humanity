@@ -6,19 +6,8 @@
  * 搬出来之后，`index.ts` 只剩装配与主循环；要验这些判据也不必把整个模块装起来。
  * @module humanity/evolution/messages
  */
+import { textOf } from '../text.js'
 import { WAKE_MARKER } from './constants.js'
-
-/** 一条消息里模型能看到的所有文本（只取 text 块）。 */
-export function textOf(message: unknown): string {
-  const content = (message as { content?: unknown } | undefined)?.content
-  if (!Array.isArray(content)) return ''
-  return content
-    .map((block) => {
-      const candidate = block as { type?: unknown; text?: unknown }
-      return candidate?.type === 'text' && typeof candidate.text === 'string' ? candidate.text : ''
-    })
-    .join('\n')
-}
 
 /**
  * 这条消息是不是"对方说的"。

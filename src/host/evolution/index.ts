@@ -42,7 +42,6 @@ import {
   continuityOf,
   isBusySession,
   isWakeMessage,
-  textOf,
   toolTextOf,
   userSaidOf,
   withoutScheduleNoise,
@@ -98,6 +97,7 @@ import { defineTellTool } from './tool-tell.js'
 import { createDailyClose } from './daily-close.js'
 import { createUsageTracker } from './usage.js'
 import { presetOfAgent } from '../agent-scope.js'
+import { textOf } from '../text.js'
 import { HUMANITY_PRESET_ID } from '../presets.js'
 import {
   settleEnergy,

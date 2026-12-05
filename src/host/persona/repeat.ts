@@ -21,6 +21,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { createMainAgentJudge } from '../agent-scope.js'
 import type { Log } from '../log.js'
 import { loadOptional } from '../optional.js'
+import { textOf } from '../text.js'
 
 /** pre-step 的决策形状（只声明我们改得动的那部分）。 */
 interface PreStepDecisionLike {
@@ -63,20 +64,6 @@ const STOPWORDS = new Set([
   '然后', '而且', '不过', '只是', '还有', '这次', '那次', '每次', '今天', '昨天',
 ])
 
-/** 从一条消息里取正文（结构读）。 */
-function textOfMessage(message: unknown): string {
-  const content = (message as { content?: unknown } | undefined)?.content
-  if (!Array.isArray(content)) return ''
-  return content
-    .map((block) =>
-      block !== null && typeof block === 'object' && (block as { type?: string }).type === 'text'
-        ? String((block as { text?: unknown }).text ?? '')
-        : '',
-    )
-    .join('\n')
-    .trim()
-}
-
 /**
  * 取最近几条 `assistant/message` 的正文（从新到旧读，最后按时间正序返回）。
  * @param session - 会话（结构读；读不到就是空数组）。
@@ -97,7 +84,7 @@ export function recentAssistantTexts(session: unknown, limit = WINDOW): string[]
       break
     }
     if (event === undefined || event.type !== 'assistant/message') continue
-    const text = textOfMessage((event.data as { message?: unknown } | undefined)?.message)
+    const text = textOf((event.data as { message?: unknown } | undefined)?.message)
     if (text !== '') texts.push(text)
   }
   return texts.reverse()

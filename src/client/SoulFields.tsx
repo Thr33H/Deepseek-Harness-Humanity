@@ -22,7 +22,7 @@ import {
   soulFieldItemId,
   soulRenameIssue,
   soulSectionItemId,
-  type RenameIssue,
+  renameIssueKey,
 } from './persona-document.js'
 import type { SoulWorkbenchController } from './persona-controller.js'
 import type { SoulWorkbenchState } from './persona-state.js'
@@ -42,23 +42,6 @@ import {
 
 /** 底色"值"那一格的多行框：接近单行的高度起，右下角可以往下拖。 */
 const valueBox: CSSProperties = { ...textarea, minHeight: 38, padding: '6px 10px' }
-
-/**
- * 改名被拦下时的文案键（`RenameIssue` 的四个码各有一句）。
- *
- * 写成显式分支而不是拼字符串：字典座位是**编译期带类型**的，拼出来的键不在字面量集合里，
- * 编译期就过不去。
- * @param issue - 问题码。
- * @returns 文案键。
- */
-function renameIssueKey(
-  issue: RenameIssue,
-): 'persona.rename.empty' | 'persona.rename.unchanged' | 'persona.rename.reserved' | 'persona.rename.duplicate' {
-  if (issue === 'empty') return 'persona.rename.empty'
-  if (issue === 'unchanged') return 'persona.rename.unchanged'
-  if (issue === 'reserved') return 'persona.rename.reserved'
-  return 'persona.rename.duplicate'
-}
 
 /**
  * 名称格（纯文字；改名态下换成输入框，但仍在第一栏里 —— 位置不动，行不会跳）。

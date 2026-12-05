@@ -26,6 +26,7 @@ import type { Log } from '../log.js'
 import type { LlmAccess } from '../llm.js'
 import { loadOptional } from '../optional.js'
 import { HUMANITY_PRESET_ID } from '../presets.js'
+import { textOf } from '../text.js'
 import { appraiseMessage } from './appraise.js'
 import { renderReminder } from './render.js'
 import { settle, type EmotionPulse } from './state.js'
@@ -46,18 +47,6 @@ interface PreStepDecisionLike {
   messages?: unknown[]
 }
 
-/** 一条用户消息里取正文（结构读，不假设具体类）。 */
-function textOfMessage(message: unknown): string {
-  const content = (message as { content?: unknown } | undefined)?.content
-  if (!Array.isArray(content)) return ''
-  return content
-    .map((block) => (block !== null && typeof block === 'object' && (block as { type?: string }).type === 'text'
-      ? String((block as { text?: unknown }).text ?? '')
-      : ''))
-    .join('\n')
-    .trim()
-}
-
 /**
  * 取**真正的用户消息**的正文。
  *
@@ -71,7 +60,7 @@ function textOfMessage(message: unknown): string {
 function userTextOf(message: unknown): string {
   const source = (message as { source?: { kind?: string } } | undefined)?.source
   if (source?.kind !== 'user') return ''
-  return textOfMessage(message)
+  return textOf(message)
 }
 
 /** 会话历史里我们认得的那个窄面（结构读；DSH 的 Session 有 `seq` 与 `eventAt`）。 */
@@ -119,7 +108,7 @@ function recentContext(agent: unknown, currentText: string): string | undefined 
       if (lines.length === 0 && text === currentText) continue
       lines.push(`对方：${text.slice(0, CONTEXT_LINE_CHARS)}`)
     } else if (event.type === 'assistant/message') {
-      const text = textOfMessage((event.data as { message?: unknown } | undefined)?.message)
+      const text = textOf((event.data as { message?: unknown } | undefined)?.message)
       if (text === '') continue
       lines.push(`你：${text.slice(0, CONTEXT_LINE_CHARS)}`)
     }

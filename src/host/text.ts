@@ -46,6 +46,26 @@ export function stripControlChars(value: string): string {
 export const NEGATION_MARKERS = ['不', '别', '没', '无', '避免', '讨厌', '禁止', '拒绝', '莫', '勿'] as const
 
 /**
+ * 一条消息里模型能看到的所有文本（只取 text 块，块之间用换行接起来）。
+ *
+ * 为什么收在这里：这个读法在情绪注入、重复检测、进化模块三处都要用。
+ * 以前各自写一份，谁先改了"非文本块怎么处理"，另外两处的判据就悄悄变了。
+ * @param message - 会话里的一条消息（结构读，不假设具体类）。
+ * @returns 文本；没有文本块时为空串。
+ */
+export function textOf(message: unknown): string {
+  const content = (message as { content?: unknown } | undefined)?.content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((block) => {
+      const candidate = block as { type?: unknown; text?: unknown }
+      return candidate?.type === 'text' && typeof candidate.text === 'string' ? candidate.text : ''
+    })
+    .join('\n')
+    .trim()
+}
+
+/**
  * 是否带否定。
  * @param text - 原始文本。
  * @returns 含任一否定标记时为 true。

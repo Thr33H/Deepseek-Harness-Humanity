@@ -32,6 +32,7 @@ import type { MemoryFeeling, MemoryHit, MemoryMood, MemoryRecord } from './types
 import { consolidate } from './consolidate.js'
 import { CONSOLIDATE_COOLDOWN_MS } from './constants.js'
 import { integrate, remember, type RawEvent } from './write.js'
+import { textOf } from '../text.js'
 
 /** 注入消息的来源名（排查时按它能在会话里认出这条是记忆）。 */
 export const MEMORY_SECTION_NAME = 'humanity:memory'
@@ -260,20 +261,6 @@ export interface MemoryInjectionDeps {
  */
 function createUserMessage(input: { content: unknown[]; source: unknown }): unknown {
   return Object.freeze(structuredClone({ ...input, role: 'user', id: globalThis.crypto.randomUUID() }))
-}
-
-/** 一条消息里取正文（结构读，不假设具体类）。 */
-function textOf(message: unknown): string {
-  const content = (message as { content?: unknown } | undefined)?.content
-  if (!Array.isArray(content)) return ''
-  return content
-    .map((block) =>
-      block !== null && typeof block === 'object' && (block as { type?: string }).type === 'text'
-        ? String((block as { text?: unknown }).text ?? '')
-        : '',
-    )
-    .join('\n')
-    .trim()
 }
 
 /** 把一条消息读成原始片段；不是对话消息（工具结果等）返回 `undefined`。 */
