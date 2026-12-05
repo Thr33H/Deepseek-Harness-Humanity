@@ -29,8 +29,6 @@ export interface TellDoc {
    * 只认**TA自己目录里的顶层文件名**：TA能写的地方就那儿，别的一律当没这个文件。
    */
   pendingShow: string
-  /** 那句话是什么时候留下的（ISO 8601）。 */
-  pendingAt: string
   /** 上一次真正被送出的时刻 / 那句 / 那件东西。 */
   lastAt: string
   lastText: string
@@ -56,7 +54,6 @@ export interface TellDoc {
 export const EMPTY_TELL: TellDoc = {
   pending: '',
   pendingShow: '',
-  pendingAt: '',
   lastAt: '',
   lastText: '',
   lastShow: '',
@@ -90,7 +87,6 @@ export function readTell(documents: DocumentStore | undefined): TellDoc {
   return {
     pending: text('pending'),
     pendingShow: text('pendingShow'),
-    pendingAt: text('pendingAt'),
     lastAt: text('lastAt'),
     lastText: text('lastText'),
     lastShow: text('lastShow'),

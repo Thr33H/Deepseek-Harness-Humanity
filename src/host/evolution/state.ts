@@ -83,8 +83,6 @@ export interface EvolutionStateDoc {
    * 「TA主动找你说一句」要送到这里：送到TA自己的房间没有意义 —— 对方不在那儿。
    */
   talkSessionId: string
-  /** 那个会话第一次被记下的时刻（ISO 8601）。 */
-  talkSeenAt: string
   /**
    * 房间名字最近一次对齐的结果（人话）。
    *
@@ -107,12 +105,6 @@ export interface EvolutionStateDoc {
    * 只能开一间新的 —— 靠这个字段跟配置比对，才知道该不该搬家。
    */
   roomDir: string
-  /**
-   * 这间房间挂在哪个工作区上（空串 = 没挂，或者这个部署没有工作区注册表）。
-   *
-   * 为什么要记：挂载会在工作区里留一条归属记录。记下来就不会每次重启都去重写一遍。
-   */
-  roomWorkspace: string
   /**
    * 换过的房间会话（最近的几个；新的在前面的判断里）。
    *
@@ -170,11 +162,9 @@ export const EMPTY_STATE: EvolutionStateDoc = {
   lastAppraise: '',
   lastAttemptAt: '',
   talkSessionId: '',
-  talkSeenAt: '',
   roomTitleNote: '',
   roomDay: '',
   roomDir: '',
-  roomWorkspace: '',
   pastRooms: [],
   capabilities: [],
   settling: '',
@@ -225,11 +215,9 @@ export function readState(documents: DocumentStore | undefined): EvolutionStateD
     lastTurnTools: typeof raw.lastTurnTools === 'number' && Number.isFinite(raw.lastTurnTools) ? Math.max(0, Math.trunc(raw.lastTurnTools)) : 0,
     lastAttemptAt: text('lastAttemptAt'),
     talkSessionId: text('talkSessionId'),
-    talkSeenAt: text('talkSeenAt'),
     roomTitleNote: text('roomTitleNote'),
     roomDay: text('roomDay'),
     roomDir: text('roomDir'),
-    roomWorkspace: text('roomWorkspace'),
     pastRooms: Array.isArray(raw.pastRooms)
       ? raw.pastRooms.filter((item): item is string => typeof item === 'string' && item.trim() !== '').slice(-8)
       : [],

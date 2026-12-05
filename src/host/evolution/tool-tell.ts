@@ -106,7 +106,6 @@ export function defineTellTool(defineTool: typeof defineToolType, deps: TellTool
         ...doc,
         pending: verdict.text,
         pendingShow: verdict.show,
-        pendingAt: new Date().toISOString(),
       })
       const what = verdict.show === '' ? '这句话' : `这句话和「${verdict.show}」`
       return result(true, `记下了。过一会儿，${what}会原样出现在对方的会话里。`)

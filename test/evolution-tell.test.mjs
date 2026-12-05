@@ -154,13 +154,11 @@ test('投递记录：存进去读得回来；没存过读成空记录', async ()
   await saveTell(documents, {
     ...EMPTY_TELL,
     pending: '想说的',
-    pendingAt: NOW,
     lastText: '昨天说过的',
     lastReason: '',
   })
   const back = readTell(documents)
   assert.equal(back.pending, '想说的')
-  assert.equal(back.pendingAt, NOW)
   assert.equal(back.lastText, '昨天说过的')
   assert.equal(documents.peek(TELL_DOC_KEY).pending, '想说的')
 })

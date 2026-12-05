@@ -483,7 +483,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     const moved: Partial<EvolutionStateDoc> = {
       roomSessionId: fresh.sessionId,
       roomDir: dir,
-      roomWorkspace: fresh.workspaceId ?? '',
       roomDay: dayKeyOf(now, deps.timeZone()),
       // 旧的房间任务与收账卡片都指向旧会话，留着会继续往昨天那间里投。
       taskId: '',
@@ -496,7 +495,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
        */
       pastRooms: oldRoom === '' ? state.pastRooms : [...state.pastRooms.filter((id) => id !== oldRoom), oldRoom].slice(-8),
       // 记着的那个"说话会话"如果正好是旧房间，就别再往里送了。
-      ...(state.talkSessionId === oldRoom ? { talkSessionId: '', talkSeenAt: '' } : {}),
+      ...(state.talkSessionId === oldRoom ? { talkSessionId: '' } : {}),
     }
     await updateState(documents, (current) => ({ ...current, ...moved }))
     const next: EvolutionStateDoc = { ...readState(documents) }
@@ -993,7 +992,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
             roomSessionId: sessionId,
             roomDay: dayKeyOf(now, deps.timeZone()),
             roomDir: room.dir ?? '',
-            roomWorkspace: room.workspaceId ?? '',
             ...(createdNames.length > 0 ? { capabilities: createdNames } : {}),
           }
           state = { ...state, ...roomFields }
@@ -1340,7 +1338,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
           void updateState(documents, (current) => ({
             ...current,
             talkSessionId: sessionId,
-            talkSeenAt: new Date().toISOString(),
           })).catch((error: unknown) => log.warn('没能记下对方说话的那个会话', error))
         }
       }
@@ -1684,7 +1681,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      * 被送进了自己的旧屋子 —— 等于对着空屋子说了句话。这里发现就当没记过，等对方下次开口再定。
      */
     if (state.talkSessionId !== '' && (state.talkSessionId === state.roomSessionId || state.pastRooms.includes(state.talkSessionId))) {
-      await updateState(documents, (current) => ({ ...current, talkSessionId: '', talkSeenAt: '' }))
+      await updateState(documents, (current) => ({ ...current, talkSessionId: '' }))
       return
     }
     const verdict = canDeliver(doc, state.talkSessionId)
@@ -1722,7 +1719,6 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     await saveTell(documents, {
       pending: '',
       pendingShow: '',
-      pendingAt: '',
       lastAt: now,
       lastText: verdict.text,
       lastShow: verdict.show,
