@@ -58,7 +58,6 @@ function fakeService(options = {}) {
 
 test('渠道：没装渠道插件 ⇒ 什么都不做，也不算失败', async () => {
   const channel = installChannel(fakeContext(undefined), log)
-  assert.equal(channel.active(), false)
   const outcome = await channel.deliver('session-1', '一句话')
   assert.deepEqual(outcome, { ok: true }, '没有渠道可发时不该报错')
 })
@@ -67,7 +66,6 @@ test('渠道：装了服务但这条会话没绑定聊天 ⇒ 说清楚只留在
   const service = fakeService({ conversation: undefined })
   service.describeConversation = async () => undefined
   const channel = installChannel(fakeContext(service), log)
-  assert.equal(channel.active(), true)
   const outcome = await channel.deliver('session-1', '一句话')
   assert.equal(outcome.ok, false)
   assert.match(outcome.reason, /没有绑定/)

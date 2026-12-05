@@ -53,13 +53,6 @@ export interface ChannelOutcome {
 /** 渠道句柄。 */
 export interface Channel {
   /**
-   * 现在有没有**需要我们额外喊一声**的渠道。
-   *
-   * `false` 有两种情况，上层都不必再做任何事：没装渠道插件；或者装的是
-   * "写进会话它就自己转发"那种（`dsh-wechat`）。
-   */
-  active(): boolean
-  /**
    * 把这段文字发到 `sessionId` 绑定的那个聊天。
    * @param sessionId - 她说话的会话。
    * @param text - 要发出去的文字（只支持纯文本）。
@@ -95,8 +88,6 @@ export function installChannel(ctx: Context, log: Log): Channel {
   })
 
   return {
-    active: () => service !== undefined,
-
     async deliver(sessionId: string, text: string): Promise<ChannelOutcome> {
       const im = service
       // 没有渠道服务：写进会话就是终点（或者本来就没有渠道可发）。不算失败。

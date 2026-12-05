@@ -417,7 +417,7 @@ export function apply(ctx: Context, config: HumanityConfig): void {
    * 渠道（2026-12-04）：把TA主动说的那句话交给对方真正在用的聊天。
    *
    * 为什么放在自进化之前装：`deliverTell` 要用它，而它自己不依赖任何模块 ——
-   * 没装渠道插件时它就是个空壳（`active()` 为 false），投递照常只落在会话里。
+   * 没装渠道插件时它就是个空壳（`deliver` 直接返回"没什么可做的"），投递照常只落在会话里。
    */
   const channel = installChannel(ctx, log)
   // 自进化（第 0 期）：TA的房间 + 一次一约的醒来。跨模块事实全部现读（P-048）。
