@@ -54,6 +54,7 @@ import {
   EMPTY_NOTES,
   isEmptyNotes,
   nextGapSeconds,
+  patchState,
   readNotes,
   readState,
   saveNotes,
@@ -497,7 +498,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       // 记着的那个"说话会话"如果正好是旧房间，就别再往里送了。
       ...(state.talkSessionId === oldRoom ? { talkSessionId: '' } : {}),
     }
-    await updateState(documents, (current) => ({ ...current, ...moved }))
+    await patchState(documents, moved)
     const next: EvolutionStateDoc = { ...readState(documents) }
     await deleteTask(roomDeps, staleTask)
     await deleteTask(roomDeps, staleCollect)
@@ -845,14 +846,14 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       let raw = readState(documents)
       // 重启后没人记得那次"被压住"：清掉遗留的起点，否则页面会一直显示一个假的起始时刻。
       if (raw.busySince !== '' && !runtime.pausedForBusy) {
-        await updateState(documents, (current) => ({ ...current, busySince: '' })).catch(() => {})
+        await patchState(documents, { busySince: '' }).catch(() => {})
         raw = { ...raw, busySince: '' }
       }
       let state = settleAt(raw, now)
       const timeZone = deps.timeZone()
       if (state.energy !== raw.energy || state.sleepingSince !== raw.sleepingSince || state.energyAt !== raw.energyAt) {
         const settled = { energy: state.energy, energyAt: state.energyAt, sleepingSince: state.sleepingSince }
-        await updateState(documents, (current) => ({ ...current, ...settled }))
+        await patchState(documents, settled)
       }
       /**
        * 房间该不该换地方。
@@ -872,7 +873,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
           // 配置填坏了：说清楚，但不动TA现在的房间 —— 搬错地方比不搬更糟。
           if (state.lastError !== wanted.reason) {
             state = { ...state, lastError: `"TA的房间"解不出来：${wanted.reason}` }
-            await updateState(documents, (current) => ({ ...current, lastError: state.lastError }))
+            await patchState(documents, { lastError: state.lastError })
             log.warn(`"TA的房间"解不出来（TA仍住在 ${current === '' ? '原处' : current}）：${wanted.reason}`)
           }
         } else if (current !== '' && wanted.path !== current) {
@@ -880,7 +881,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
           if (moved.ok) {
             state = moved.state
           } else {
-            await updateState(documents, (current) => ({ ...current, lastError: `没搬成：${moved.reason}`, lastAttemptAt: now }))
+            await patchState(documents, { lastError: `没搬成：${moved.reason}`, lastAttemptAt: now })
             log.warn(`${reason}：没搬成——${moved.reason}`)
             return
           }
@@ -930,7 +931,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
               deps.timeZone(),
             )
             if (channel.ok) {
-              await updateState(documents, (current) => ({ ...current, collectTaskId: channel.taskId }))
+              await patchState(documents, { collectTaskId: channel.taskId })
             }
           }
           return
@@ -995,7 +996,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
             ...(createdNames.length > 0 ? { capabilities: createdNames } : {}),
           }
           state = { ...state, ...roomFields }
-          await updateState(documents, (current) => ({ ...current, ...roomFields }))
+          await patchState(documents, roomFields)
       }
       // 房间如果是在这一次里刚建出来的，名字在 `ensureRoom` 之后已经对齐过（见上面的 `roomHandle`）。
       /**
@@ -1018,7 +1019,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       } else if (sessionId !== '' && state.roomDay === '') {
         // 老数据没有这个字段：把当前这间认下，别凭空多开一间。
         state = { ...state, roomDay: today }
-        await updateState(documents, (current) => ({ ...current, roomDay: today }))
+        await patchState(documents, { roomDay: today })
       }
       /**
        * TA的时间由**插件自己记**。
@@ -1283,7 +1284,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     }
     const current = readState(documents)
     if (current.roomTitleNote === note) return
-    void updateState(documents, (latest) => ({ ...latest, roomTitleNote: note })).catch((error: unknown) => {
+    void patchState(documents, { roomTitleNote: note }).catch((error: unknown) => {
       log.warn('没能记下房间名字的结果', error)
     })
   }
@@ -1355,7 +1356,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
              * 但它有个副作用 —— **你只要不断地说，TA就永远没有自己的时间**。
              * 这个时刻摆到工作台上，你能看见它，而不是以为TA还好好地过着自己的日子。
              */
-            void updateState(documents, (current) => ({ ...current, busySince: new Date().toISOString() })).catch(() => {})
+            void patchState(documents, { busySince: new Date().toISOString() }).catch(() => {})
             // 不用去动卡片：TA自己的时间由 `fireDueWake` 看着 `busy` 与 `nextAt` 决定跑不跑。
           }
         }
@@ -1478,7 +1479,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         return
       }
       taskId = channel.taskId
-      await updateState(documents, (current) => ({ ...current, taskId }))
+      await patchState(documents, { taskId })
     }
     // `nextAt` 空 = 没有承诺（例如今天不再醒），不是"马上醒"。
     if (state.nextAt === '' || !Number.isFinite(Date.parse(state.nextAt))) return
@@ -1498,7 +1499,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       )
       const sent = await sendViaCard(roomDeps, taskId, state.roomSessionId, prompt)
       if (!sent.ok) {
-        await updateState(documents, (current) => ({ ...current, lastError: `TA的时间投不出去：${sent.reason ?? '未知原因'}` }))
+        await patchState(documents, { lastError: `TA的时间投不出去：${sent.reason ?? '未知原因'}` })
         log.warn(`"TA自己的时间"投不出去（${sent.reason ?? '未知原因'}）`)
         return
       }
@@ -1579,7 +1580,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     if (documents !== undefined) {
       const state = readState(documents)
       if (state.busySince !== '') {
-        void updateState(documents, (current) => ({ ...current, busySince: '' })).catch((error: unknown) =>
+        void patchState(documents, { busySince: '' }).catch((error: unknown) =>
           log.warn('没能清掉"被压住"的起点', error),
         )
       }
@@ -1681,7 +1682,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
      * 被送进了自己的旧屋子 —— 等于对着空屋子说了句话。这里发现就当没记过，等对方下次开口再定。
      */
     if (state.talkSessionId !== '' && (state.talkSessionId === state.roomSessionId || state.pastRooms.includes(state.talkSessionId))) {
-      await updateState(documents, (current) => ({ ...current, talkSessionId: '' }))
+      await patchState(documents, { talkSessionId: '' })
       return
     }
     const verdict = canDeliver(doc, state.talkSessionId)
@@ -1813,7 +1814,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         log.warn('醒来之后没能排下一次（这一次不影响对话）', error)
         // 日志进不了 docker logs：这一次记账失败必须能被外部看到。
         if (documents !== undefined) {
-          void updateState(documents, (current) => ({ ...current, lastError: `记账失败：${message}` })).catch(() => {})
+          void patchState(documents, { lastError: `记账失败：${message}` }).catch(() => {})
         }
       })
     }

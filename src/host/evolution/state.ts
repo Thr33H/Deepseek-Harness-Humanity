@@ -254,6 +254,22 @@ export async function updateState(
 }
 
 /**
+ * 只改几个字段，其余保持**最新**值。
+ *
+ * 为什么要有这个入口：`updateState(docs, (current) => ({ ...current, ...patch }))` 这句
+ * 在自进化模块里有十几处，展开写既啰嗦，又容易漏掉 `...current` ——
+ * 漏了就是拿半份状态覆盖整份（真机上表现为"今天还没醒过、永远不累"）。
+ * @param documents - 文档表句柄。
+ * @param patch - 要改的字段。
+ */
+export function patchState(
+  documents: DocumentStore | undefined,
+  patch: Partial<EvolutionStateDoc>,
+): Promise<void> {
+  return updateState(documents, (current) => ({ ...current, ...patch }))
+}
+
+/**
  * 写队列：同一个进程里所有状态写按顺序落盘，不会交错。
  *
  * 队列本身不保证"读到的是最新的"——那要由调用方用 {@link updateState} 在队列内部读。
