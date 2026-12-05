@@ -41,7 +41,8 @@ export function warnSafely(log: Log, message: string, error: unknown): void {
 }
 
 /** 以 `scope` 为前缀创建一个日志门面。 */
-export function createLog(ctx: Context, scope = 'humanity'): Log {  const emit = (level: 'info' | 'warn' | 'error', message: string, rest: readonly unknown[]): void => {
+export function createLog(ctx: Context, scope = 'humanity'): Log {
+  const emit = (level: 'info' | 'warn' | 'error', message: string, rest: readonly unknown[]): void => {
     const logger = ctx.logger as
       | Partial<Record<'info' | 'warn' | 'error', (...args: unknown[]) => void>>
       | undefined

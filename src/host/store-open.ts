@@ -89,7 +89,7 @@ function isUnreadable(value: unknown): value is UnreadableRecord {
  * 为什么必须这么做，而不是让 `storage-domain` 自己跳过：
  * 官方确实提供了 `spec.invalidRecords = 'backup-and-skip'`，**但它在本部署里是空操作** ——
  * 该选项要求后端实现 `KvUnit.backupRecord`（把坏记录的**文档**挪走），而我们的 JSON 后端是
- * **`single` 布局**（整库一个 `humanity.json`，见 `documents.ts:14-16` 的实测结论），
+ * **`single` 布局**（整库一个 `humanity.json`，见 `documents.ts` 文件头「表怎么放」那一节的实测结论），
  * `single` 布局的单元类**没有** `backupRecord` 方法（`dsh-storage-json/lib/index.js` 里
  * 只有 `per-record` 单元实现了它）。框架因此在 `open` 时报
  * `invalid-records requires a backend with per-record documents` 并**降级为"整域拒绝"** ——
@@ -148,8 +148,8 @@ async function purgeUnreadable(domain: { table(name: string): unknown }, log: Lo
     } catch {
       continue // 表缺席（旧库还没有这张表）不是错误。
     }
-    // ⚠️ 能力探测而不是直接调用：`entries()` 是**可选**能力（`store.ts:34-35` 逐字写着
-    // "`entries` 是可选能力：假设施与最小句柄可能没有"）。隔离是**加固**，不是打开的前置条件 ——
+    // ⚠️ 能力探测而不是直接调用：`entries()` 是**可选**能力（见下面 `HistoryPruneAccessor`
+    // 的说明：假设施与最小句柄可能没有）。隔离是**加固**，不是打开的前置条件 ——
     // 拿不到枚举能力时应当"这次不扫描"，绝不能因此把整个领域打不开
     // （真机教训：第一版写了 `handle.entries()`，`host-store.test.mjs` 的假设施立刻炸了三条）。
     if (typeof handle.entries !== 'function') continue
@@ -274,7 +274,7 @@ export async function openDomain(facility: DomainFacility, log: Log): Promise<Hu
     } catch (error) {
       // F2（2026-10-04 修）：改走 `reportBootFailure` —— 它**除了**日志门面，还直写 stderr。
       //
-      // 为什么必须直写：部署容器的 `ctx.logger` 输出**不进 `docker logs`**（`log.ts:44-48` 有实测记录）。
+      // 为什么必须直写：部署容器的 `ctx.logger` 输出**不进 `docker logs`**（见 `log.ts` 文件头那条实测记录）。
       // 于是"存储域声明非法"这条**插件自身缺陷**的日志，在真实部署里**一个字都看不到** ——
       // 故障表现为"每轮说人格未初始化 + recall 整场失效"，而容器日志干干净净。
       // 这条路径同时也是 F1 的配套：F1 不再撒谎之后，故障会变安静，必须由这里补回可观测性。
