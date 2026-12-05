@@ -108,6 +108,16 @@ export interface GrowCandidateView {
  * 为什么摆到页面上：这一层原来只有"出生"和"你手动改"两个来源，你根本看不见它会不会动。
  * 队列是"TA正在攒什么"，lastRun 是"昨晚那一次到底做了什么、卡在哪"。
  */
+/**
+ * 这条错误是不是"存储域已经关了"。
+ *
+ * 关停时**先关域、再跑清理**，在飞的异步任务回来就会撞上它。`code` 是存储域自己给的
+ * （`DomainError.code === 'closed'`），比匹配错误文案可靠。
+ */
+function isClosedDomain(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'closed'
+}
+
 export interface GrowView {
   candidates: GrowCandidateView[]
   lastRun: { at: string; wrote: string[]; queued: string[]; note: string }
@@ -499,8 +509,7 @@ export function installEvolutionSection(ctx: Context, log: Log, deps: EvolutionS
    * 传空串才是显式清掉 —— 目前没人这么用。
    * @param notice - 这次要写进去的一句话。
    */
-  const refresh = async (notice?: string): Promise<void> => {
-    if (!state.attached) return
+  const projectOnce = async (notice?: string): Promise<void> => {
     const works = await deps.works().catch(() => [] as WorkItem[])
     const threads = await deps.threads().catch(() => [] as string[])
     const reminders = (await deps.reminders?.().catch(() => [] as ReminderView[])) ?? []
@@ -511,6 +520,24 @@ export function installEvolutionSection(ctx: Context, log: Log, deps: EvolutionS
     writeDoc(state, log, doc)
     // 传输只给一次：写进去就清掉，下次投影里不会再出现同一份字节。
     pendingTransfer = undefined
+  }
+
+  /**
+   * 重投影（对外的那一个）。
+   *
+   * ⚠️ 为什么拆成两层：上面那几步有 `await`，回来时**可能已经卸载了** ——
+   * 插件关停时存储域先关、这次刷新还在飞，`project` 里读状态就会抛 "domain is closed"，
+   * 变成一条没人接的异常（测试里表现为随机失败，真机上是日志里一段莫名其妙的红字）。
+   * 此刻已经卸载 ⇒ 这次投影本来就没有意义，静默丢掉；还挂着 ⇒ 真失败，照常抛。
+   */
+  const refresh = async (notice?: string): Promise<void> => {
+    if (!state.attached) return
+    try {
+      await projectOnce(notice)
+    } catch (error) {
+      // 已卸载、或域已经关了 ⇒ 这次投影没有意义，静默；其余失败照常抛，别把真问题吞掉。
+      if (state.attached && !isClosedDomain(error)) throw error
+    }
   }
 
   /**
