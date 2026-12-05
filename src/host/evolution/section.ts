@@ -20,6 +20,7 @@ import type { DocumentStore } from '../documents.js'
 import type { Log } from '../log.js'
 import { fallbackSettings, type SectionSettings } from '../plane-settings.js'
 import { appendDiary, readDiary } from './diary.js'
+import { emptyEvolutionDocumentValues } from './empty-document.js'
 import type { EvolutionStateDoc } from './state.js'
 import { roomTextProblem, type WorkItem } from './room.js'
 
@@ -199,41 +200,9 @@ export interface EvolutionDocument {
   reminders: ReminderView[]
 }
 
-/** 投影的空态（寄存器在命名空间挂上之前用它）。 */
+/** 投影的空态（寄存器在命名空间挂上之前用它）：字面量在 `empty-document.ts`，两侧共用。 */
 export function emptyEvolutionDocument(): EvolutionDocument {
-  return {
-    status: {
-      enabled: false,
-      started: false,
-      sleeping: false,
-      energy: 0,
-      dayCount: 0,
-      maxPerDay: 0,
-      lastWakeAt: '',
-      nextAt: '',
-      taskReady: false,
-      busy: false,
-      lastError: '',
-      lastSettleError: '',
-      lastTurnTools: 0,
-      busySince: '',
-      lastAppraise: '',
-      roomText: '',
-      roomPath: '',
-      roomTarget: '',
-    },
-    diary: [],
-    works: [],
-    threads: [],
-    grow: { candidates: [], lastRun: { at: '', wrote: [], queued: [], note: '' } },
-    tell: { pending: '', pendingShow: '', lastAt: '', lastText: '', lastShow: '', unread: false, lastReason: '' },
-    transfer: { name: '', mime: '', base64: '' },
-    request: { op: '', value: '' },
-    timeBase: { effective: '', source: '' },
-    diaryStats: { total: 0, opened: 0 },
-    reminders: [],
-    notice: '',
-  }
+  return emptyEvolutionDocumentValues()
 }
 
 /** 命名空间的形状（客户端读它渲染；缺字段一律有默认值）。 */

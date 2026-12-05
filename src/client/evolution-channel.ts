@@ -6,6 +6,7 @@
  * `replace()` 把命令写进同一个命名空间（执行权在宿主）。
  * @module deepseek-harness-humanity/client/evolution-channel
  */
+import { emptyEvolutionDocumentValues } from '../host/evolution/empty-document.js'
 import type { CardChannel, RemoteOutcome } from './persona-channel.js'
 
 /**
@@ -137,39 +138,7 @@ export interface EvolutionDocument {
 
 /** 空投影（通道还没读到时用它，界面据此显示"读不到"）。 */
 export function emptyEvolutionDocument(): EvolutionDocument {
-  return {
-    status: {
-      enabled: false,
-      started: false,
-      sleeping: false,
-      energy: 0,
-      dayCount: 0,
-      maxPerDay: 0,
-      lastWakeAt: '',
-      nextAt: '',
-      taskReady: false,
-      busy: false,
-      lastError: '',
-      lastSettleError: '',
-      lastTurnTools: 0,
-      busySince: '',
-      lastAppraise: '',
-      roomText: '',
-      roomPath: '',
-      roomTarget: '',
-    },
-    diary: [],
-    works: [],
-    threads: [],
-    grow: { candidates: [], lastRun: { at: '', wrote: [], queued: [], note: '' } },
-    tell: { pending: '', pendingShow: '', lastAt: '', lastText: '', lastShow: '', unread: false, lastReason: '' },
-    transfer: { name: '', mime: '', base64: '' },
-    request: { op: '', value: '' },
-    timeBase: { effective: '', source: '' },
-    diaryStats: { total: 0, opened: 0 },
-    reminders: [],
-    notice: '',
-  }
+  return emptyEvolutionDocumentValues()
 }
 
 /**
