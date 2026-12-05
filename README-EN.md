@@ -93,19 +93,25 @@ uninstalling the plugin does not delete it.
 |---|---|
 | Persona, memories, proposals, run records | `$DSH_HOME/storages/humanity.json` (versioned storage domain `humanity`) |
 | Persona history (superseded / deleted entries) | `persona_history` table, with a **retention window** (30 days by default, or forever) |
-| Module switches, memory mode, schedule and budget | `$DSH_HOME/settings.yaml`, `humanity` section |
+| Switches you change in the workbench (master, per-module, wake count and gap, room location) | the `humanity` namespace in the same storage domain - **the same file as the cards**, not `settings.yaml` |
 
 Everything stays inside `$DSH_HOME` and migrates with DSH. The plugin writes nowhere else.
 
 ## It spends your own money (self-evolution)
 
-Self-evolution calls the model on a schedule to distill sessions (default `idle`: 30 minutes without
-an active conversation; it is **not** manual-only).
+Her spend comes from the places where she herself calls the model, and both are bounded by settings you own:
 
-- Budgets: sessions per run, events per session, input bytes, output tokens and a **daily call cap** are
-  all editable in the workbench. Over budget means a warning and a stop — never a silent spend.
-- Spend is itemised on the self-evolution page.
-- **Persona injection and memory retrieval make no model calls**; memory decay accounting is local computation.
+- **Her own time**: every wake is one conversation (she has to think, may write her diary or make
+  something, and may leave you a line). The workbench lets you set how many times a day she may wake
+  (default 8; a ceiling rather than a quota — a tired day means fewer wakes, and 0 means she only wakes
+  when you call her) and how far apart those wakes are (40–150 minutes at random by default).
+- **Nightly close**: at the end of a day she sorts through that day's material and keeps what is worth
+  keeping. This step calls the model as well.
+- **Every turn in a session running the humanity preset makes one small extra call**: judging how what you
+  just said affects her mood (800 output tokens, 8 second timeout; a failure counts as "no effect" and
+  never blocks the conversation). No other preset does this.
+
+**No model calls**: persona injection, memory retrieval, memory decay (pure local computation).
 
 ## Compatibility
 
