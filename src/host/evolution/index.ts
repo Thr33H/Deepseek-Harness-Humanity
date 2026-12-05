@@ -263,16 +263,18 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
    * 这个函数的阅读顺序（从上往下就是这个顺序）：
    *
    *   1. 装配期的事实   runtime / moduleEnabled / schedule / roomDeps / section
-   *   2. 收账口         close —— 判断与写盘在 `daily-close.ts`
-   *   3. 材料本子       queueNotes / appendNote / pushHers / pushTalk
-   *   4. 精力记账       settleAt / usage —— 去重与攒写在 `usage.ts`
-   *   5. 排程主循环     gapSeconds / arm / settleWake
-   *   6. 投递前叫醒房间  ctx.effect('schedule/resolve-agent')
-   *   7. 房间标题       publishRoomTitle
-   *   8. 事件扇出       disposeUsage —— 谁说了什么、用了多少、什么时候闲下来
-   *   9. 心跳           fireDueWake / busyTimer / checkDayBoundary / deliverTell / dayTimer
-   *  10. 能力清单       capabilityMessage
-   *  11. 卸载与句柄     卸载 effect 与返回的模块句柄
+   *   2. 工具注册       ctx.effect —— 她那几个工具（初始化 / 人格 / 记忆 / 留言 / 时区），
+   *                    官方包缺席时只少这一个工具（`loadOptional`）
+   *   3. 收账口         close —— 判断与写盘在 `daily-close.ts`
+   *   4. 材料本子       queueNotes / appendNote / pushHers / pushTalk
+   *   5. 精力记账       settleAt / usage —— 去重与攒写在 `usage.ts`
+   *   6. 排程主循环     gapSeconds / arm / settleWake
+   *   7. 投递前叫醒房间  ctx.effect('schedule/resolve-agent')
+   *   8. 房间标题       publishRoomTitle
+   *   9. 事件扇出       disposeUsage —— 谁说了什么、用了多少、什么时候闲下来
+   *  10. 心跳           fireDueWake / busyTimer / checkDayBoundary / deliverTell / dayTimer
+   *  11. 能力清单       capabilityMessage
+   *  12. 卸载与句柄     卸载 effect 与返回的模块句柄
    *
    * 为什么它仍然这么长：排程（`arm`）与事件扇出几乎与这里一半以上的状态打交道，
    * 搬出去只会变成"装满回调的对象"——那不是结构清晰，是把纠缠换个地方放。
