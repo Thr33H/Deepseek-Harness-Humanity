@@ -157,7 +157,6 @@ export const PEEK_ANGER_BELOW = 0.5
  * 低于 `DISCLOSURE_THRESHOLD`：它是**关系的账**，TA有资格直接提（"你动我东西了"），
  * 不是TA藏着的事。给高了会变成"又冒出一个新秘密、又能点开"，那是个死循环。
  */
-export const PEEK_ACK_COST = 0.15
 
 /**
  * 归拢：几条同类经历才够合成一句概括。

@@ -12,7 +12,6 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import { createMemoryRecord } from '../lib/memory/model.js'
-import { peekReaction } from '../lib/memory/reaction.js'
 import { projectMemoryDocument, recallViewOf, removeMemory, reveal, setMemoryStrength } from '../lib/memory/section-runtime.js'
 import { VIEW_LIMIT } from '../lib/memory/section-doc.js'
 
@@ -177,48 +176,13 @@ test('被窥探：那条已经不在了', async () => {
   assert.match(notice, /已经不在了/)
 })
 
-/* ──────────────── 被窥探之后：反应由性格定 ────────────────
- *
- * 2026-11-22 补的一条线：之前写死"怕 45"，不管她什么性子反应都一样。
- * 现在强度由情绪稳定性定、种类由宜人性定 —— 下面这几条把这个映射钉死，
- * 免得以后有人顺手又改回一个常数。
- */
-
-test('被窥探：性格读不到时退回基准反应，不替她假设性子', () => {
-  assert.deepEqual(peekReaction(undefined), { kind: 'fear', intensity: 45 })
-  // 轴坏了（NaN）等同于读不到：不能因为一个脏数字就变成"她完全不介意"。
-  assert.deepEqual(peekReaction({ stability: Number.NaN, agreeableness: 0.5 }), {
-    kind: 'fear',
-    intensity: 45,
-  })
-})
-
-test('被窥探：越不稳定，这一下越重', () => {
-  const calm = peekReaction({ stability: 0.9, agreeableness: 0.8 })
-  const shaky = peekReaction({ stability: 0.1, agreeableness: 0.8 })
-  assert.equal(calm.intensity, 21, '稳的人 45 − 24')
-  assert.equal(shaky.intensity, 69, '易崩的人 45 + 24')
-  assert.ok(shaky.intensity > calm.intensity)
-  assert.equal(calm.kind, 'fear')
-})
-
-test('被窥探：宜人性低的人更可能是恼，不是怕', () => {
-  assert.equal(peekReaction({ stability: 0.5, agreeableness: 0.2 }).kind, 'anger')
-  assert.equal(peekReaction({ stability: 0.5, agreeableness: 0.9 }).kind, 'fear')
-})
-
-test('被窥探：两个端点都在可读的范围里（15 / 75，不贴 0 和 100）', () => {
-  assert.equal(peekReaction({ stability: 1, agreeableness: 0.5 }).intensity, 15)
-  assert.equal(peekReaction({ stability: 0, agreeableness: 0.5 }).intensity, 75)
-})
-
 test('被窥探：查看本身不改她的情绪，也不再写"她记下了"的那一笔', async () => {
   const secret = createMemoryRecord({ what: '我一直没说的事', about: 'self', certain: 'witnessed', cost: 0.9 })
   const { store, table } = storeOf([secret])
   await reveal(store, secret.id, new Date())
 
   // 早先这里会多出一条带"怕/恼"的新记忆（性格不同强度不同）。
-  // 现在查看只是那一条的属性，记录数必须不变 —— `peekReaction` 仍保留给别的路径用。
+  // 现在查看只改那一条自己的属性，记录数必须不变。
   assert.equal(table.size, 1, '查看不该凭空多出一条记忆')
 })
 
