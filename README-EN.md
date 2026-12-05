@@ -115,14 +115,20 @@ Her spend comes from the places where she herself calls the model, and both are 
 
 ## Compatibility
 
-The machine-readable criterion is this package's `peerDependencies`: `^0.1.5-rc.2 || ^0.2.0-rc.2`
-(six official seams). A DSH outside that range **refuses to mount the whole bundle at startup**
-(persona disappears from the prompt, the workbench page and the `remember`/`recall` tools vanish —
-**no data is harmed**).
+The machine-readable criterion is this package's `peerDependencies` (six official seams share one range):
 
-Known gaps: `0.1.7-rc.*`, `0.1.6-rc.*`, `0.2.1-rc.*` are **not** covered, because semver's
-pre-release "same segment" rule pins the range's pre-releases to `0.1.5` / `0.2.0`. Add that
-pre-release segment explicitly if you need them.
+`^0.1.5-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.3`
+
+A DSH outside that range **refuses to mount the whole bundle at startup** (persona disappears from the
+prompt, the workbench page and the `remember`/`recall` tools vanish — **no data is harmed**).
+
+What that means in practice:
+
+- stable releases of 0.1.x from `0.1.5-rc.2` up, and of 0.2.x from `0.2.0-rc.2` up — covered;
+- pre-releases of `0.2.2-rc.3` and later — covered, and that is the line production runs on;
+- other pre-releases (`0.1.6-rc.*`, `0.1.7-rc.*`, `0.2.1-rc.*`, `0.2.2-rc.1`–`0.2.2-rc.2`) — **not**
+  covered, because semver matches a pre-release only against its own version segment; add that segment
+  to the range explicitly if you need one.
 
 ## Development
 
