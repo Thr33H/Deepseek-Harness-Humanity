@@ -18,8 +18,6 @@ import { workbenchEn, workbenchZh } from './workbench-locales.js'
  * 为一个一百行的字典再单开一个文件不划算。
  */
 const memoryZh = {
-  'memory.tab.persona': '人格',
-  'memory.tab.memory': '记忆',
   'memory.title': '记忆',
   'memory.freshness': '新鲜度（绿=还牢 · 黄=在淡 · 红=快忘）',
   'memory.stat.public': '公开',
@@ -69,8 +67,6 @@ const memoryZh = {
 
 /** 英文（键集合与中文完全一致，`satisfies` 会在编译期盯着）。 */
 const memoryEn = {
-  'memory.tab.persona': 'Persona',
-  'memory.tab.memory': 'Memory',
   'memory.title': 'Memory',
   'memory.freshness': 'Freshness (green = holding, amber = fading, red = nearly gone)',
   'memory.stat.public': 'open',
