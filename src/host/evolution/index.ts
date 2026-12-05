@@ -320,7 +320,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     console.error(`[humanity] 挂预设失败：${reason}`)
     const documents = deps.documents()
     if (documents === undefined) return
-    void updateState(documents, (current) => ({ ...current, lastError: `预设没挂上：${reason}` }))
+    void patchState(documents, { lastError: `预设没挂上：${reason}` })
   }
 
   const roomDeps: RoomDeps = {
