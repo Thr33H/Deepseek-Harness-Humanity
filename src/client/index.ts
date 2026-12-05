@@ -26,11 +26,7 @@ import { EvolutionWorkbenchController } from './evolution-controller.js'
 import { HumanityPanelIcon } from './HumanityPanelIcon.js'
 import { PANEL_LABEL, PANEL_ORDER, WORKBENCH_ID } from './ids.js'
 import { en, NS, zh } from './locales.js'
-import { EMOTION_NAMESPACE } from './emotion-channel.js'
-import { EVOLUTION_NAMESPACE } from './evolution-channel.js'
-import { MEMORY_NAMESPACE } from './memory-channel.js'
 import { IdentityWorkbenchController, SoulWorkbenchController } from './persona-controller.js'
-import { IDENTITY_NAMESPACE, SOUL_NAMESPACE } from './persona-channel.js'
 import { MemoryWorkbenchController } from './memory-controller.js'
 import { attachRemoteController } from './remote-attach.js'
 import { SettingsWorkbenchController } from './settings-controller.js'
@@ -110,13 +106,13 @@ export function apply(ctx: Context): void {
   const memory = new MemoryWorkbenchController()
   const evolution = new EvolutionWorkbenchController()
   const settings = new SettingsWorkbenchController()
-  attachRemoteController(ctx, soul, SOUL_NAMESPACE, '灵魂卡')
-  attachRemoteController(ctx, identity, IDENTITY_NAMESPACE, '身份卡')
-  attachRemoteController(ctx, emotion, EMOTION_NAMESPACE, '情绪')
-  attachRemoteController(ctx, memory, MEMORY_NAMESPACE, '记忆', { pollMs: 120_000 })
-  attachRemoteController(ctx, evolution, EVOLUTION_NAMESPACE, '自主', { pollMs: 60_000 })
+  attachRemoteController(ctx, soul, '灵魂卡')
+  attachRemoteController(ctx, identity, '身份卡')
+  attachRemoteController(ctx, emotion, '情绪')
+  attachRemoteController(ctx, memory, '记忆', { pollMs: 120_000 })
+  attachRemoteController(ctx, evolution, '自主', { pollMs: 60_000 })
   // 设置页也要轮询：模式可能被另一个窗口改掉（沉浸模式必须立刻生效，不能等刷新）。
-  attachRemoteController(ctx, settings, 'humanity', '设置', { pollMs: 60_000 })
+  attachRemoteController(ctx, settings, '设置', { pollMs: 60_000 })
 
   registerSidebarEntry(ctx)
   registerWorkbench(ctx, createWorkbenchSeat(soul, identity, emotion, memory, evolution, settings))

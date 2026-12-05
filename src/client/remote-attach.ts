@@ -68,7 +68,6 @@ export function subscribeToProjection(
 export function attachRemoteController<C>(
   ctx: Context,
   controller: { attach(channel: C): void; detach(): void; load(options?: { quiet?: boolean }): Promise<void> },
-  namespace: string,
   label: string,
   options: { pollMs?: number } = {},
 ): void {

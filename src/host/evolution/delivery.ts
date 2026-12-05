@@ -22,7 +22,6 @@
  * 安静够 `IDLE_SECONDS` 才算闲。判断在内存里，重启后重新累积 —— 重启后本来也要等一会儿。
  * @module humanity/evolution/delivery
  */
-import { describeError } from '../log.js'
 import type { RoomDeps } from './room.js'
 import {
   agentBusy,
@@ -30,7 +29,6 @@ import {
   deleteTask,
   deliverToAgent,
   inspectRoom,
-  resumeAgent,
   taskFields,
 } from './room.js'
 

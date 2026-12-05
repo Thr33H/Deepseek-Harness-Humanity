@@ -8,10 +8,8 @@
  * @module humanity/memory/section-runtime
  */
 import type { Log } from '../log.js'
-import { createMemoryRecord } from './model.js'
-import { DISCLOSURE_THRESHOLD, PEEK_ACK_COST } from './constants.js'
+import { DISCLOSURE_THRESHOLD } from './constants.js'
 import { strengthAt } from './decay.js'
-import { peekReaction } from './reaction.js'
 import type { MemoryStore } from './store.js'
 import {
   MEMORY_NAMESPACE,
@@ -94,17 +92,13 @@ export interface MemorySectionRuntime {
  * 就又能被点开、又生一条。
  * @param store - 记忆读写。
  * @param id - 被查看的那条。
- * @param userName - 对方叫什么（空串时退回"有人"）。
  * @param now - 现在。
- * @param character - 保留参数：签名与调用方对齐用，本实现对它没有依赖。
  * @returns 给界面的一句话。
  */
 export async function reveal(
   store: MemoryStore,
   id: string,
-  userName: string,
   now: Date,
-  character?: MemoryCharacter,
 ): Promise<string> {
   const record = store.get(id)
   if (record === undefined) return '那条记忆已经不在了。'
@@ -375,9 +369,7 @@ export function createMemorySectionRuntime(deps: MemorySectionDeps): MemorySecti
           notice = await reveal(
             store,
             pending.id,
-            deps.userName?.() ?? '',
             deps.now?.() ?? new Date(),
-            deps.character?.(),
           )
         } else if (pending.op === 'delete') {
           notice = await removeMemory(store, pending.id)

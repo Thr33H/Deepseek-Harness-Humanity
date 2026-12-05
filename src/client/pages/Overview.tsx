@@ -103,12 +103,10 @@ function MetricRow({ metric }: { metric: Metric }) {
  * @returns 一块面板。
  */
 function MetricSection({
-  t,
   title,
   hint,
   metrics,
 }: {
-  t: PropsLocale<typeof NS>['t']
   title: string
   hint?: string
   metrics: readonly Metric[]
@@ -286,10 +284,10 @@ export function OverviewPage({ t, soul, emotion, memory, evolution, birthday = '
 
   return (
     <>
-      <MetricSection t={t} title={t('overview.identity')} metrics={identity} />
-      <MetricSection t={t} title={t('overview.now')} metrics={now} />
-      <MetricSection t={t} title={t('overview.movement')} metrics={movement} />
-      <MetricSection t={t} title={t('overview.collection')} metrics={collection} />
+      <MetricSection title={t('overview.identity')} metrics={identity} />
+      <MetricSection title={t('overview.now')} metrics={now} />
+      <MetricSection title={t('overview.movement')} metrics={movement} />
+      <MetricSection title={t('overview.collection')} metrics={collection} />
     </>
   )
 }

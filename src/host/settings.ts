@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 // 这个 type-only 导入不是装饰：`Context.settings` 的类型合并（declare module '@deepseek-ai/cordis'）
 // 由 `@deepseek-ai/dsh-settings` 提供；不导入它，下面 `sctx.settings` 在编译期就不存在。
-import type { SettingsProvider } from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-settings'
 
 import { Config, type HumanityConfig } from './config.js'
 import type { DataPlane } from './data-plane.js'

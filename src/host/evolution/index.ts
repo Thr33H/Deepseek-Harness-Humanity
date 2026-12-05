@@ -28,16 +28,12 @@ import type { defineTool as defineToolType } from '@deepseek-ai/dsh-tools'
 import type { DocumentStore } from '../documents.js'
 import { loadOptional } from '../optional.js'
 import {
-  appendDiary,
   buildCollectPrompt,
   dayLogFileName,
-  decodeBase64Text,
   diaryFileName,
-  materialFileText,
   materialFileName,
   readDiary,
   type DayMaterial,
-  type DiaryEntry,
 } from './diary.js'
 import { capabilityLines, describeCapabilities, visibleToolNames, roomToolNames } from './capabilities.js'
 import { channelAlive, ensureChannel, noteActivity, pickReminders, purgeLegacyTellChannels, sayItNow, sendViaCard, sessionIdle } from './delivery.js'
@@ -49,7 +45,6 @@ import {
   dayKeyOf,
   EMPTY_NOTES,
   isEmptyNotes,
-  noteCountOf,
   nextGapSeconds,
   readNotes,
   readState,
@@ -58,7 +53,7 @@ import {
   type EvolutionStateDoc,
   type WakeRhythm,
 } from './state.js'
-import { decideSettle, decideSettling } from './settle-plan.js'
+import { decideSettling } from './settle-plan.js'
 import {
   appendDayLog,
   carryRoomFile,
@@ -70,10 +65,8 @@ import {
   readThreads,
   resumeAgent,
   roomDirOf,
-  taskFields,
   THREADS_FILE,
   wantedRoomDirOf,
-  writeOwnFile,
   type AgentHandleLike,
   type AgentRegistryLike,
   type RoomDeps,
@@ -99,10 +92,8 @@ import { createUsageTracker } from './usage.js'
 import { presetOfAgent } from '../agent-scope.js'
 import { HUMANITY_PRESET_ID } from '../presets.js'
 import {
-  drainPoints,
   settleEnergy,
   shouldSleep,
-  tokensTodayOf,
   weightedTokens,
   type TokenUsageLike,
 } from './energy.js'

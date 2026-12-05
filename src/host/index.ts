@@ -410,7 +410,7 @@ export function apply(ctx: Context, config: HumanityConfig): void {
     })
   }
 
-  state.emotion = installEmotion(ctx, log, emotionDeps(settings, state, clockHandle, onEmotionApplied))
+  state.emotion = installEmotion(ctx, log, emotionDeps(settings, state, onEmotionApplied))
   // 记忆模块：同样一个入口。模式与存储句柄都**现读不缓存**（P-030）。
   state.memory = installMemory(ctx, log, memoryDeps(settings, state, clockHandle))
   /**

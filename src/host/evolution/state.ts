@@ -260,7 +260,7 @@ export async function updateState(
   change: (current: EvolutionStateDoc) => EvolutionStateDoc,
 ): Promise<void> {
   if (documents === undefined) return
-  await enqueueWrite(documents, async () => {
+  await enqueueWrite(async () => {
     await documents.write(EVOLUTION_DOC_KEY, change(readState(documents)))
   })
 }
@@ -278,7 +278,7 @@ let writeQueue: Promise<unknown> = Promise.resolve()
  * @param documents - 文档表句柄。
  * @param run - 真正执行写的那一步。
  */
-async function enqueueWrite(documents: DocumentStore, run: () => Promise<unknown>): Promise<void> {
+async function enqueueWrite(run: () => Promise<unknown>): Promise<void> {
   const task = writeQueue.then(run)
   // 失败不能卡住后面的写：把队列接到"已解决"上，错误由这一笔的调用方自己处理。
   writeQueue = task.catch(() => undefined)

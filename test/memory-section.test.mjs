@@ -138,7 +138,7 @@ test('被窥探：看穿之后代价归零、在那条上留下"你看过"，**�
   const secret = createMemoryRecord({ what: '我一直没敢说的那件事', about: 'self', certain: 'witnessed', cost: 0.9 })
   const { store, table } = storeOf([secret])
   const at = new Date('2026-11-21T12:00:00.000Z')
-  const notice = await reveal(store, secret.id, '小明', at)
+  const notice = await reveal(store, secret.id, at)
 
   assert.match(notice, /看过了/)
 
@@ -157,7 +157,7 @@ test('被窥探：看穿之后代价归零、在那条上留下"你看过"，**�
   // ③ 再看一次：它已经不是秘密了，直接拒绝 —— 界面也不会再给"我要看"的入口。
   //    这一步同时钉住"越点越多"的根源：成本归零之后这条就点不动了。
   const later = new Date('2026-11-22T09:00:00.000Z')
-  const again = await reveal(store, secret.id, '小明', later)
+  const again = await reveal(store, secret.id, later)
   assert.match(again, /不用这样看/)
   assert.equal(table.size, 1, '看第二次也不新增')
   assert.equal(table.get(secret.id).openedAt, at.toISOString(), '时刻停在第一次，不被覆盖')
@@ -166,14 +166,14 @@ test('被窥探：看穿之后代价归零、在那条上留下"你看过"，**�
 test('被窥探：本来就说得出的一条，不该被这样看', async () => {
   const open = createMemoryRecord({ what: '一件普通的事', about: 'user', certain: 'told', cost: 0.1 })
   const { store, table } = storeOf([open])
-  const notice = await reveal(store, open.id, '小明', new Date())
+  const notice = await reveal(store, open.id, new Date())
   assert.match(notice, /本来就说得出/)
   assert.equal(table.size, 1, '不该写任何东西')
 })
 
 test('被窥探：那条已经不在了', async () => {
   const { store } = storeOf([])
-  const notice = await reveal(store, 'nope', '小明', new Date())
+  const notice = await reveal(store, 'nope', new Date())
   assert.match(notice, /已经不在了/)
 })
 
@@ -215,7 +215,7 @@ test('被窥探：两个端点都在可读的范围里（15 / 75，不贴 0 和 
 test('被窥探：查看本身不改她的情绪，也不再写"她记下了"的那一笔', async () => {
   const secret = createMemoryRecord({ what: '我一直没说的事', about: 'self', certain: 'witnessed', cost: 0.9 })
   const { store, table } = storeOf([secret])
-  await reveal(store, secret.id, '小明', new Date(), { stability: 0.1, agreeableness: 0.2 })
+  await reveal(store, secret.id, new Date())
 
   // 早先这里会多出一条带"怕/恼"的新记忆（性格不同强度不同）。
   // 现在查看只是那一条的属性，记录数必须不变 —— `peekReaction` 仍保留给别的路径用。

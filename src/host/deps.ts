@@ -99,7 +99,6 @@ export function personaDeps(settings: SettingsBridge, state: HostState, llm: Llm
 export function emotionDeps(
   settings: SettingsBridge,
   state: HostState,
-  clock?: Clock,
   onApplied?: EmotionDeps['onApplied'],
 ): EmotionDeps {
   return {

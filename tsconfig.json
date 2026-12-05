@@ -13,6 +13,10 @@
     "noUncheckedIndexedAccess": true,
     "noImplicitOverride": true,
     "noFallthroughCasesInSwitch": true,
+    // 没人用的变量/参数直接当错误（2026-12-05 加）：没这道门，改完逻辑忘了删的 import
+    // 会一直积着 —— 一次体检就查出 25 处，其中 evolution/index.ts 一个文件占 11 处。
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
     "verbatimModuleSyntax": true,
     "isolatedModules": true,
     "skipLibCheck": true,

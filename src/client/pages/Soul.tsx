@@ -17,7 +17,6 @@ import { policyOf, type ModePolicy } from '../mode.js'
 import { SoulFoundationCard, SoulSectionsCard } from '../PersonaCards.js'
 import type { SoulWorkbenchController } from '../persona-controller.js'
 import { EditorFooter, IssueNotices, StatusNotice } from '../CardIssues.js'
-import type { SoulWorkbenchState } from '../persona-state.js'
 import { usePersonaWorkbench } from '../use-persona-workbench.js'
 
 /** 灵魂页属性。 */
