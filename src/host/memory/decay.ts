@@ -28,8 +28,15 @@ import type { MemoryRecord } from './types.js'
 /** 一天有多少毫秒。 */
 const DAY_MS = 24 * 60 * 60 * 1000
 
-/** 把 ISO 时刻读成毫秒；读不出来返回 `undefined`（脏数据不该让整条记忆炸掉）。 */
-function timeOf(iso: string): number | undefined {
+/**
+ * 把 ISO 时刻读成毫秒；读不出来返回 `undefined`（脏数据不该让整条记忆炸掉）。
+ *
+ * 记忆里凡是要比时刻的地方都走这一个：衰减、归拢都按同一种方式解析脏数据，
+ * 免得两处各写一份、某天对空串的处理悄悄分叉。
+ * @param iso - ISO 8601 时刻。
+ * @returns 毫秒；空串或解析不出来时 `undefined`。
+ */
+export function timeOf(iso: string): number | undefined {
   if (iso === '') return undefined
   const at = Date.parse(iso)
   return Number.isFinite(at) ? at : undefined

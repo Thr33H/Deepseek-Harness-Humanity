@@ -34,7 +34,7 @@ import {
   WHAT_CHAR_LIMIT,
 } from './constants.js'
 import type { MemoryAbout } from './constants.js'
-import { strengthAt } from './decay.js'
+import { strengthAt, timeOf } from './decay.js'
 import { createMemoryRecord } from './model.js'
 import { asAbout, extractJsonArray } from './parse.js'
 import type { MemoryStore } from './store.js'
@@ -81,12 +81,6 @@ const CHAPTER_SYSTEM = [
   '[{ "ids": ["1", "2", "3"], "what": "概括", "about": "self | user | us | world" }]',
 ].join('\n')
 
-/** 把 ISO 时刻读成毫秒；读不出来返回 `undefined`。 */
-function timeOf(iso: string): number | undefined {
-  if (iso === '') return undefined
-  const at = Date.parse(iso)
-  return Number.isFinite(at) ? at : undefined
-}
 
 /** 一条记录属于哪个月（UTC，`YYYY-MM`）。 */
 function monthKeyOf(when: string): string {
