@@ -605,7 +605,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
   })
 
   /**
-   * TA的出口：一句话递到对方面前（护栏在 `tell.ts`：一天一次、对方忙时不送、说了不追问）。
+   * TA的出口：一句话递到对方面前。
    *
    * 与记忆工具同一条纪律：`defineTool` 走 `loadOptional` —— 官方包缺席时**只少这一个工具**，
    * 其余一切照常（G-002）。注册失败也只记一笔，不影响TA的日子。
