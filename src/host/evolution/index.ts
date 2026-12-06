@@ -1586,10 +1586,18 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     void fireDueWake(gated, gatedState).catch((error: unknown) => {
       log.warn('检查"TA自己的时间"是否到点时出错', error)
     })
+    /**
+     * ⚠️ 你正在跟她说话时**也不投**。
+     *
+     * 这条提醒会把"该写日记了"塞进她的房间、让她当场跑一轮 —— 和你聊天时插进来，
+     * 就是"她在自己房间里动起来了"（真机 2026-12-06 16:10：用户正在微信里说话，
+     * 她在房间写了日记）。判据和唤醒那条一样：被压住就等，聊完自然会投。
+     */
     if (
       gatedState.settling !== ''
       && gatedState.collectAt === ''
       && gatedState.collectTaskId !== ''
+      && !runtime.pausedForBusy
       && sessionIdle(roomDeps, gatedState.roomSessionId)
     ) {
       // ⚠️ 这里也要给"当天全量记录"和**完整路径**：真正投递走的是这一条（心跳），
