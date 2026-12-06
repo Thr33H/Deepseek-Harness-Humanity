@@ -84,7 +84,7 @@ import {
 } from './room.js'
 import {
   BUSY_CHECK_MS,
-  BUSY_QUIET_MINUTES,
+  WAKE_RETRY_MINUTES,
   DAY_BOUNDARY_CHECK_MS,
   NOTES_MAX_LINES,
   RETRY_ARM_AFTER_MS,
@@ -1473,6 +1473,14 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
     if (runtime.waking) return
     if (state.roomSessionId === '') return
     /**
+     * 你正在跟她说话：**这一次也不许醒**。
+     *
+     * 这道闸原来只装在 `arm`（重排下一次）上，于是"到点了"的那一次照样会跑 ——
+     * 你在微信里说话，她房间里却醒过来给你推消息（真机 2026-12-05）。
+     * `sessionIdle` 只看她自己那间房，看不出你在别的会话里说话，所以这里必须显式挡。
+     */
+    if (runtime.pausedForBusy) return
+    /**
      * ⚠️ **不再因为"TA欠一篇日记"就不叫TA**。
      *
      * 原来这里有一条"settling 就先不排"的护栏，理由是"别打断TA写日记"。
@@ -1519,8 +1527,19 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
       const sent = await sendViaCard(roomDeps, taskId, state.roomSessionId, prompt)
       diag('wake:sent', { ok: sent.ok, reason: sent.reason ?? '', promptLength: prompt.length })
       if (!sent.ok) {
-        await patchState(documents, { lastError: `TA的时间投不出去：${sent.reason ?? '未知原因'}` })
-        log.warn(`"TA自己的时间"投不出去（${sent.reason ?? '未知原因'}）`)
+        /**
+         * ⚠️ 失败也要**把 nextAt 往后推**。
+         *
+         * 原来这里只记一笔就 return，`nextAt` 还留在过去 —— 下一次心跳（60 秒后）看见"仍然到点"，
+         * 于是又投一次。真机上表现为"一分钟醒一次"，而且每次都可能真把卡片投进去
+         * （2026-12-05 那两次连醒就是这个形状：第一次算失败，第二次成功，中间只隔 104 秒）。
+         */
+        const retryAt = new Date(Date.now() + WAKE_RETRY_MINUTES * 60_000).toISOString()
+        await patchState(documents, {
+          lastError: `TA的时间投不出去：${sent.reason ?? '未知原因'}`,
+          nextAt: retryAt,
+        })
+        log.warn(`"TA自己的时间"投不出去（${sent.reason ?? '未知原因'}），${WAKE_RETRY_MINUTES} 分钟后再试`)
         return
       }
       /**
@@ -1597,7 +1616,7 @@ export function installEvolution(ctx: Context, log: Log, deps: EvolutionDeps): E
         .catch((error: unknown) => log.warn('收账提醒投递失败', error))
     }
     if (!runtime.pausedForBusy) return
-    if (Date.now() - runtime.lastBusyAt < BUSY_QUIET_MINUTES * 60_000) return
+    if (Date.now() - runtime.lastBusyAt < deps.wake().busyQuietMinutes * 60_000) return
     runtime.pausedForBusy = false
     // 压住结束：清掉起点，工作台不再显示"已经被压了多久"。
     const documents = deps.documents()

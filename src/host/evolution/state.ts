@@ -180,6 +180,8 @@ export interface WakeRhythm {
   minGapMinutes: number
   /** 两次之间的最长间隔（分钟）。 */
   maxGapMinutes: number
+  /** 你多久没说话就算"聊完了"（分钟）：这段时间里她不自己醒。 */
+  busyQuietMinutes: number
 }
 
 /**

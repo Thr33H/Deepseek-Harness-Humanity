@@ -172,7 +172,8 @@ function NumberRow({
   hintText?: string
   value: number
   min: number
-  max: number
+  /** 上限；省略 = 不设上限（写多少就是多少）。 */
+  max?: number
   disabled: boolean
   unit?: string
   onCommit(next: number): void
@@ -191,6 +192,7 @@ function NumberRow({
         style={numberInput}
         defaultValue={String(value)}
         disabled={disabled}
+        max={max}
         aria-label={String(label)}
         onKeyDown={(event) => {
           if (event.key !== 'Enter') return
@@ -199,7 +201,8 @@ function NumberRow({
         onBlur={(event) => {
           const raw = Number(event.target.value)
           if (!Number.isFinite(raw)) return
-          const next = Math.min(max, Math.max(min, Math.round(raw)))
+          const rounded = Math.round(raw)
+          const next = max === undefined ? Math.max(min, rounded) : Math.min(max, Math.max(min, rounded))
           if (next !== value) onCommit(next)
         }}
       />
@@ -465,6 +468,15 @@ export function SettingsPage({
           disabled={!policy.advanced || !editable}
           unit={t('settings.unit.minutes')}
           onCommit={(next) => void controller.patch({ modules: { evolution: { maxGapMinutes: next } } })}
+        />
+        <NumberRow
+          label={t('settings.autonomy.quiet')}
+          hintText={t('settings.autonomy.quietHint')}
+          value={config.modules.evolution.busyQuietMinutes}
+          min={0}
+          disabled={!policy.advanced || !editable}
+          unit={t('settings.unit.minutes')}
+          onCommit={(next) => void controller.patch({ modules: { evolution: { busyQuietMinutes: next } } })}
         />
         <TextRow
           label={t('settings.autonomy.room')}

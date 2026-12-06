@@ -47,6 +47,8 @@ export interface EvolutionSettings {
   minGapMinutes: number
   /** 两次醒来之间的最长间隔（分钟）；实际值在这条线和 `minGapMinutes` 之间随机取。 */
   maxGapMinutes: number
+  /** 你多久没说话就算"聊完了"（分钟）。这段时间里她不自己醒；0 = 从不因为聊天而压住。 */
+  busyQuietMinutes: number
   /**
    * TA的房间放在哪（TA自己的那块地方，日记副本、材料、待办都在里面）。
    *
@@ -203,6 +205,9 @@ export const Config: Schema<HumanityConfig> = Schema.object({
         .description('一天最多醒几次（上限，不是配额：累了就少醒；0 = 只能手动叫醒）'),
       minGapMinutes: Schema.number().default(40).description('两次醒来之间的最短间隔（分钟）'),
       maxGapMinutes: Schema.number().default(150).description('两次醒来之间的最长间隔（分钟）；实际值在这两条线之间随机取'),
+      busyQuietMinutes: Schema.number()
+        .default(30)
+        .description('你多久没说话就算"聊完了"（分钟）：这段时间里她不自己醒，免得你在聊天时被她插话'),
       room: Schema.string()
         .default('')
         .description(

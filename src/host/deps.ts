@@ -198,6 +198,7 @@ export function evolutionDeps(
         maxPerDay: current.maxWakesPerDay,
         minGapMinutes: current.minGapMinutes,
         maxGapMinutes: current.maxGapMinutes,
+        busyQuietMinutes: current.busyQuietMinutes,
       }
     },
     timeZone: () => clock?.report().effective,

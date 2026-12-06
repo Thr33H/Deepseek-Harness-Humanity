@@ -43,6 +43,9 @@ export const EXPECTED_DEFAULTS = {
       maxWakesPerDay: 8,
       minGapMinutes: 40,
       maxGapMinutes: 150,
+      // 2026-12-06（用户要求）：多久没人说话算"聊完了"。这段时间里她不自己醒 ——
+      // 原来写死 10 分钟，实测太短：用户说话间隔二十分钟就以为聊完了，她会在中间插进来。
+      busyQuietMinutes: 30,
       // 2026-11-26：她的房间放在哪。空串 = 老位置（升级后不搬家）。
       room: '',
     },
