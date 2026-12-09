@@ -195,6 +195,7 @@ TA刚睡下时：**日记**由TA自己写好，系统只负责收进档案（保
 |---|---|---|
 | 一天最多醒几次 | 8 | 设置页（`modules.evolution.maxWakesPerDay`）；自主页只显示今天几次、上限多少 |
 | 两次醒来之间的间隔 | 40–150 分钟 | 目前是配置项（`minGapMinutes` / `maxGapMinutes`） |
+| 多久没说话算"聊完了" | 30 分钟 | 设置页（`modules.evolution.busyQuietMinutes`）；这段时间里她不自己醒，也不催你写日记 |
 | TA的房间在哪 | `$DSH_HOME/humanity/room/` | 设置页可改成名字或完整路径（等于搬家，旧会话留在原处） |
 | 整个模块开关 | 开 | 设置页 |
 
