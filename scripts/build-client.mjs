@@ -23,9 +23,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 
 /**
  * shell 播种的静态模块表（`PLATFORM_MODULES`）：这些请求在运行时由外壳回答，
- * 因此必须标记为 external 而不是打进 bundle。清单与 DSH 0.1.5-rc.2 的
- * `dsh-web-frontend` 启动代码一致；多写一个不存在的键只会在该请求真的出现时才报错，
- * 少写一个则会在构建期被内联成一份私有副本（静默偏离官方实现），所以要一次列全。
+ * 因此必须标记为 external 而不是打进 bundle。清单取受支持 DSH 版本播种表的**并集**：
+ * 0.1.5-rc.2 / 0.2.0-rc.2 是前九项；0.2.2-rc.5 起多了 `zod` 与 `@tanstack/react-virtual`
+ * （2026-12-21 对安装版 0.2.2-rc.5 的 `dsh-web-frontend` 启动代码实测）。
+ * 多写一个不存在的键只会在该请求真的出现时才报错，少写一个则会在构建期被内联成一份
+ * 私有副本（静默偏离官方实现），所以要一次列全。老版本没有播种后两项，但客户端不引用它们，
+ * 列在这里只影响将来真有人引用时的解析：那会按 shell 的共享副本走，而不会悄悄内联。
  */
 const PLATFORM_EXTERNALS = [
   'react',
@@ -37,6 +40,8 @@ const PLATFORM_EXTERNALS = [
   '@deepseek-ai/dsh-client-ui-slots',
   '@deepseek-ai/dsh-client-ui-primitives',
   '@deepseek-ai/dsh-client-ui-dockkit',
+  'zod',
+  '@tanstack/react-virtual',
 ]
 
 const packageJson = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'))
