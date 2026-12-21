@@ -21,9 +21,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Storage from '@deepseek-ai/dsh-storage'
 import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
-import SettingsFile from '@deepseek-ai/dsh-settings-file'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { mountNativeTools, mountSystemPrompt, settingsStub } from './helpers/dsh-services.mjs'
 import * as Humanity from '../lib/index.js'
 import { emptyIdentity, emptySoul } from './helpers/persona-fake.mjs'
 import { fillSoulCore } from './helpers/persona-fake.mjs'
@@ -162,14 +160,13 @@ async function boot(config) {
   await ctx.plugin(Storage)
   await ctx.plugin(StorageJson, { root: path.join(dir, 'storages') })
   await ctx.plugin(StorageDomain, { backend: 'json' })
-  await ctx.plugin(SettingsFile, { path: path.join(dir, 'settings.yml') })
+  // 3.x 的 settings 服务要 configEditor/profileContext 才激活，测试只把它当"该挂开关了"的信号。
+  ctx.provide('settings', settingsStub(path.join(dir, 'settings.yml')))
   // 系统提示 + 工具管线也挂上：人格与记忆的工具注册是"数据可读之后才发生"的，
-  // 判据（封存读灵魂卡）只有真的跑一遍才验得出来。
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
-  for (let attempt = 0; attempt < 50 && ctx.tools === undefined; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 5))
-  }
+  // 判据（封存读灵魂卡）只有真的跑一遍才验得出来。3.x 起 SystemPrompt 要 sessionProjections、
+  // 工具执行要有选中的根注册表 —— 由 helpers 里的小替身与真实原生根补齐。
+  await mountSystemPrompt(ctx)
+  await mountNativeTools(ctx)
   await ctx.plugin(Humanity, config)
   /**
    * 等命名空间真的注册上再交出去。
@@ -424,8 +421,7 @@ async function cardValue(ctx, ns) {
 
 /** 记忆工具此刻在不在工具表里（它们只在"已启动"之后注册）。 */
 const memoryToolsOf = (ctx) =>
-  ctx.tools
-    .schemas()
+  ctx.tools.getAll()
     .map((schema) => schema.name)
     .filter((name) => name === MEMORY_REMEMBER_TOOL || name === MEMORY_RECALL_TOOL)
 

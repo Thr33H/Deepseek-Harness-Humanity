@@ -17,7 +17,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { mountSystemPrompt } from './helpers/dsh-services.mjs'
 
 import { installDataPlane } from '../lib/data-plane.js'
 import { createLog } from '../lib/log.js'
@@ -56,7 +56,7 @@ function fakeDocuments() {
  */
 async function boot({ storeReady = true, withPlaneSettings = true } = {}) {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
+  await mountSystemPrompt(ctx)
   await settle()
 
   const log = createLog(ctx, 'humanity-test')

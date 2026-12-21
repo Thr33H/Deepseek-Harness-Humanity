@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { mountSystemPrompt } from './helpers/dsh-services.mjs'
 
 import { createLog } from '../lib/log.js'
 import { CARD_OPS_GUIDE, firstMeetingPrompt, INDEPENDENT_JUDGMENT_PROMPT } from '../lib/persona/prompt-texts.js'
@@ -266,7 +266,7 @@ test('渲染：开关关掉 → 去 AI 味不拼进去；人格与原话照常',
  */
 async function bootInjection(source) {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
+  await mountSystemPrompt(ctx)
   const main = { id: 'main' }
   const child = { id: 'child', parentAgent: { id: 'main' } }
   const roots = [main]
@@ -362,7 +362,7 @@ test('接线：开关关掉、或 ready() 说读不到 ⇒ 这一轮什么都不
 
 test('接线：读取时抛错只让"这轮不注入"，绝不让 assemble 失败', async () => {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
+  await mountSystemPrompt(ctx)
   const main = { id: 'main' }
   const dispose = installPersonaInjection(ctx, createLog(ctx, 'test'), {
     readSoul: () => {
@@ -385,7 +385,7 @@ test('接线：读取时抛错只让"这轮不注入"，绝不让 assemble 失�
 
 test('接线：没有 agents 服务时照常注册并注入（真机事故回归：不许把 agents 声明成依赖）', async () => {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
+  await mountSystemPrompt(ctx)
   assert.equal(ctx.get('agents'), undefined)
 
   const dispose = installPersonaInjection(ctx, createLog(ctx, 'test'), {

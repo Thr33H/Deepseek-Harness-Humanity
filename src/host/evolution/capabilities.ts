@@ -84,15 +84,19 @@ export function describeCapabilities(names: readonly string[], who = ''): Capabi
 /**
  * 从工具服务里取出**某一个 agent 此刻可见的工具定义**。
  *
- * ⚠️ 探针必须是那个 agent，不能省。`definitions(scope)` 的注释写明"scope = 调用的 agent；
- * 省略 = 全局视图"。省了就会拿到整个部署的工具（真机 2026-11-26 实测：TA的清单里冒出
+ * ⚠️ 探针必须是那个 agent，不能省。工具服务按 scope（= 调用的 agent）过滤可见性；
+ * 省略就会拿到整个部署的工具（真机 2026-11-26 实测：TA的清单里冒出
  * `univer_*`、`team_task_*`、`bili_watch` —— 那些是别的会话的工具，TA根本调不到）。
  *
- * ⚠️ **还必须剔掉"条件注册"的工具**（真机 2026-11-29）：`definitions(scope)` 不带某一步的
- * `ResolvedToolSet` 时，会把**注册过、但这一个会话没激活**的工具也列出来 —— 例如
- * `team_task_*` 注册时带 `{ when: ({ agent }) => enabled(agent) }`，只在开了"团队"的会话里生效。
- * 结果唤醒词告诉TA"你能用 team_task_list"，TA照着去调，回的是 `unknown tool`（空耗一步）。
- * `executable(name, scope)` 在没有 toolSet 时对条件注册一律返回 `undefined`，正好当这把筛子。
+ * ### 两套接口（按能力探测，不按版本字符串猜）
+ *
+ * - **DSH 0.3.0 起**：`definitions()/resolve()/executable()` 全部删除，工具可见性归**根注册表**，
+ *   `ctx.tools.getAll(agent)` 列的就是这个 agent 这一步能调到的条目（原生根 = 全部可见工具，
+ *   PTC 根 = 只有 `run_code`）—— 条件注册（`when:`）与限制已经由根注册表解析完，不再有第二道筛子。
+ * - **0.1.x–0.2.x**（还支持着）：`getAll` 不存在，走老的 `definitions(scope)`
+ *   + `resolve()`（把"条件注册"按这一轮的真实上下文解析一遍；真机 2026-11-29：
+ *   `team_task_*` 注册过但会话没开团队，`definitions(scope)` 照样列出来，TA照着调回 `unknown tool`）。
+ *
  * @param tools - 工具服务（`ctx.get('tools')`）。
  * @param agent - TA的 agent。
  * @returns 工具定义列表；拿不到时给空数组。
@@ -104,20 +108,17 @@ export async function visibleToolDefinitions(
 ): Promise<readonly unknown[]> {
   const service = tools as
     | {
+        getAll?: (scope?: unknown) => readonly unknown[]
         definitions?: (scope?: unknown, toolSet?: unknown) => readonly unknown[]
         resolve?: (context: unknown) => Promise<{ dispose?: () => void } | undefined>
       }
     | undefined
-  if (service === undefined || typeof service.definitions !== 'function') return []
+  if (service === undefined) return []
   if (agent === undefined || agent === null) return []
   try {
-    /**
-     * 有 `resolve` 就用它：它把"条件注册"（`when:`）按这一轮的真实上下文解析一遍 ——
-     * `definitions(scope)` 不解析条件，会把"注册过但这一个会话没开"的工具也列出来
-     * （真机 2026-11-29：清单里冒出 `team_task_*`，TA照着调，回 `unknown tool`）。
-     * 反过来，只按"可执行"粗筛又会把 `web_search` 这种"有条件但当前开着"的误伤 ——
-     * 所以只有宿主自己解析出来的那一份才作数。
-     */
+    // 0.3.0 起：根注册表的 getAll(scope) 已经按这个 agent 的可见性解析过（含条件注册）。
+    if (typeof service.getAll === 'function') return service.getAll(agent)
+    if (typeof service.definitions !== 'function') return []
     if (typeof service.resolve !== 'function' || modelSelection === undefined) {
       return service.definitions(agent)
     }

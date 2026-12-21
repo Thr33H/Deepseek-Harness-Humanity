@@ -57,7 +57,7 @@ cordis.patch.yml   本包作为 bundle 层提供的组合补丁
 ## 3. 兼容门（最容易误解的一块）
 
 机器判据就是 `package.json` 的 `peerDependencies`（6 个官方 seam）：
-`^0.1.5-rc.2 || ^0.2.0-rc.2`。
+`^0.1.5-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.3 || ^0.3.0-rc.3`。
 
 - **不在区间里的 DSH 会在启动时拒绝挂载整个 bundle**，报错形态是
   `Plugin … is incompatible with dsh <版本>`。

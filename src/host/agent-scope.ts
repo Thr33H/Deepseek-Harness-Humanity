@@ -84,9 +84,15 @@ interface AgentWithSession {
   session?: { meta?: { agentPreset?: string } }
 }
 
-/** 会话投影服务的窄 seam：只声明我们真正用到的一个同步读方法。 */
+/**
+ * 会话投影服务的窄 seam。
+ *
+ * 0.3.0 起推荐 `getProjections(subject, keys)`（返回 `{ values }`）；老版本的 `stateOf(session, key)`
+ * 还在但已标弃用（第一次读会打一条 deprecation 警告）。两个都声明成可选、按能力探测。
+ */
 interface ProjectionSeam {
-  stateOf(session: unknown, key: string): unknown
+  getProjections?(subject: unknown, keys?: readonly string[]): { values?: Record<string, unknown> } | undefined
+  stateOf?(session: unknown, key: string): unknown
 }
 
 /**
@@ -105,7 +111,23 @@ export function presetOfAgent(agent: unknown, ctx: Context): string | undefined 
   const session = (agent as AgentWithSession | undefined)?.session
   if (session === undefined) return undefined
   const projections = ctx.get('sessionProjections') as ProjectionSeam | undefined
-  const projected = projections?.stateOf(session, 'agentPreset')
-  if (typeof projected === 'string') return projected
+  if (projections !== undefined) {
+    if (typeof projections.getProjections === 'function') {
+      try {
+        const value = projections.getProjections(session, ['agentPreset'])?.values?.agentPreset
+        if (typeof value === 'string') return value
+      } catch {
+        // 投影读不出来（会话没注册 / 投影被停掉）：退回下面的老读法或 meta。
+      }
+    }
+    if (typeof projections.stateOf === 'function') {
+      try {
+        const projected = projections.stateOf(session, 'agentPreset')
+        if (typeof projected === 'string') return projected
+      } catch {
+        // 同上：读不到就回退 meta。
+      }
+    }
+  }
   return session.meta?.agentPreset
 }

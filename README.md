@@ -3,7 +3,7 @@
 > **本仓库由 AI 编写**（署名：**澄** / Cheng）—— 代码、测试与文档由 AI 助手产出；需求、决策与验收由仓库所有者负责。
 
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-0.1.5--rc.2%20%7C%200.2.0--rc.2-4B6BFB.svg)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.1.5--rc.2%20%7C%200.2.0--rc.2%20%7C%200.2.2--rc.3%20%7C%200.3.0--rc.3-4B6BFB.svg)](https://github.com/deepseek-ai/deepseek-harness)
 [![node](https://img.shields.io/badge/node-%3E%3D22-339933.svg)](https://nodejs.org/)
 
 [English](README-EN.md) | 简体中文
@@ -27,7 +27,7 @@ bundle，内部各模块互相独立、可单独开关。
 
 ## 环境要求
 
-- [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh)：`0.1.5-rc.2` 起的 0.1.x，或 `0.2.0-rc.2` 起的 0.2.x，或 `0.2.2-rc.3` 起的 0.2.2+（**三段范围**，预发布有已知缺口，见 [兼容性](#兼容性)）
+- [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh)：`0.1.5-rc.2` 起的 0.1.x，或 `0.2.0-rc.2` 起的 0.2.x，或 `0.2.2-rc.3` 起的 0.2.2+，或 `0.3.0-rc.3` 起的 0.3.x（**四段范围**，预发布有已知缺口，见 [兼容性](#兼容性)）
 - Node **>= 22**
 - 从源码安装时需要 [pnpm](https://pnpm.io/)（仓库随附 `pnpm-lock.yaml`）
 
@@ -111,7 +111,7 @@ dsh plugin --profile web remove deepseek-harness-humanity    # 卸载
 
 机器判据就是本包的 `peerDependencies`（6 个官方 seam 共用同一段范围）：
 
-`^0.1.5-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.3`
+`^0.1.5-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.3 || ^0.3.0-rc.3`
 
 **不在这个区间里的 DSH 会在启动时直接拒绝挂载整个 bundle**，表现为：人格卡从提示词消失、
 工作台页面消失、`remember` / `recall` 工具消失（**数据不受损**）。
@@ -120,7 +120,8 @@ dsh plugin --profile web remove deepseek-harness-humanity    # 卸载
 |---|---|---|
 | `0.1.5-rc.2` 起、0.1.x 内的**稳定版**（含 `0.1.5` 自己的后续预发布） | ✅ | 旧线 |
 | `0.2.0-rc.2` 起、0.2.x 内的**稳定版**（含 `0.2.0` 自己的后续预发布） | ✅ | 新线 |
-| `0.2.2-rc.3` 起的**预发布**，以及其后的 0.2.x 稳定版 | ✅ | **当前这一线**（生产与靶机实测的就是它） |
+| `0.2.2-rc.3` 起的**预发布**，以及其后的 0.2.x 稳定版 | ✅ | 0.2 线（生产实测过） |
+| `0.3.0-rc.3` 起的**预发布**，以及其后的 0.3.x 稳定版 | ✅ | **当前这一线**（TEST 容器 0.3.0-rc.3 实测；0.3.0-rc.4 下 `pnpm verify` 全绿） |
 | `0.1.6-rc.*` / `0.1.7-rc.*` / `0.2.1-rc.*` / `0.2.2-rc.1`~`0.2.2-rc.2` | ❌ | **已知缺口**：semver 的预发布"同段匹配"规则所致 —— 预发布只跟**自己那一段**匹配，想覆盖它得把该段显式写进 peer 范围 |
 | 其他 | ❌ | 低于下限或超出上界 |
 

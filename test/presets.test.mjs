@@ -57,7 +57,7 @@ test('她的能力面 = 这一张清单（多一个插件就得先改这里）',
     'tool-todo',
     'tool-web',
     'tool-cordis',
-    'tool-office',
+    'tool-document',
     'tool-plugin-manager',
     'present',
     'compaction',
@@ -72,7 +72,7 @@ test('该有的都有：命令、后台任务、技能、Office、插件开发�
   for (const plugin of [
     'dsh-tool-bash',          // 能跑命令（做表格、跑脚本靠它）
     'dsh-tool-jobs',          // 长活可以丢后台
-    'dsh-tool-office',        // Office
+    'dsh-tool-document',      // Office（3.x 起从 dsh-tool-office 改名）
     'dsh-tool-skill',         // 读技能（Office 的工具要读了才出现）
     'dsh-tool-cordis',        // 改 DSH 插件
     'dsh-plugin-manager/tools', // 自己装插件

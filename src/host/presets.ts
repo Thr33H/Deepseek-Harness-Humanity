@@ -56,6 +56,41 @@ interface Entry {
   isolate?: Record<string, boolean>
 }
 
+/**
+ * Office 工具包在 3.x 改了名：`@deepseek-ai/dsh-tool-office` → `@deepseek-ai/dsh-tool-document`
+ * （行 id 也从 `tool-office` 变成 `tool-document`；升级指南 office-tools-renamed-document）。
+ * 预设清单是 JS 对象、没经过 loader 的 YAML 迁就，所以按**当前 run 的 DSH 安装里哪个包真的解析得到**
+ * 来选：从正在运行的 dsh 入口（`process.argv[1]`，即 `.../@deepseek-ai/dsh/lib/bin.js`）出发 resolve。
+ */
+function officeEntry(): Entry {
+  return resolvesFromDshEntry('@deepseek-ai/dsh-tool-document/package.json')
+    ? { id: 'tool-document', name: '@deepseek-ai/dsh-tool-document' }
+    : { id: 'tool-office', name: '@deepseek-ai/dsh-tool-office' }
+}
+
+/**
+ * 从 dsh 的入口脚本出发解析一个包（解析得到 ⇒ true）。
+ *
+ * 拿不到入口/内置模块（非 Node 启动器）时按**当前版本（3.x 的 document）**算：这是现役部署的形状；
+ * 入口在、但解析失败（0.2.x 没有 document 包）⇒ 老名字。
+ */
+function resolvesFromDshEntry(specifier: string): boolean {
+  const proc = (globalThis as {
+    process?: { argv?: string[]; getBuiltinModule?: (id: string) => unknown }
+  }).process
+  const entry = proc?.argv?.[1]
+  const nodeModule = proc?.getBuiltinModule?.('node:module') as
+    | { createRequire?: (filename: string) => { resolve: (id: string) => string } }
+    | undefined
+  if (typeof entry !== 'string' || entry === '' || typeof nodeModule?.createRequire !== 'function') return true
+  try {
+    nodeModule.createRequire(entry).resolve(specifier)
+    return true
+  } catch {
+    return false
+  }
+}
+
 /** 上下文压缩组：没有它，长对话会在上下文窗口里硬撞（与官方 standard 同构）。 */
 const COMPACTION_GROUP: Entry = {
   id: 'compaction',
@@ -109,10 +144,11 @@ export function humanityPlugins(): Entry[] {
     { id: 'tool-cordis', name: '@deepseek-ai/dsh-tool-cordis' },
     /**
      * Office（2026-12-05）：技能包 `@deepseek-ai/dsh-skill-office` 在宿主层已经挂好，
-     * 这里要的是"读技能"的手。`office_render/convert/recalculate` 是**读了技能之后**
-     * 才出现在工具清单里的（DSH 的设计，实测 2026-12-05）—— 所以工具清单里暂时没有它们不算故障。
+     * 这里要的是"读技能"的手。`office_render/convert/recalculate`（3.x 起叫 `document_*`）
+     * 是**读了技能之后**才出现在工具清单里的（DSH 的设计）—— 所以工具清单里暂时没有它们不算故障。
+     * 包名按版本选：`officeEntry()`（3.x 是 `@deepseek-ai/dsh-tool-document`）。
      */
-    { id: 'tool-office', name: '@deepseek-ai/dsh-tool-office' },
+    officeEntry(),
     /**
      * 插件管理：挂的是**工具模块**（`/tools`），不是 `dsh-plugin-manager` 本身 ——
      * 服务在宿主里已经跑着一份，预设里再挂一遍会开第二个实例。官方 standard 预设就是这么挂的。

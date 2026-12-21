@@ -30,13 +30,16 @@ export type IconComponent = ComponentType<{ size?: number } & SVGProps<SVGSVGEle
 /**
  * 候选表：组名 → 按优先级排列的官方导出名（旧版名在前）。
  *
- * 顺序不能反：旧名优先保证 0.1.5 一点不变；新名兜底让 0.1.7 能跑。
+ * 顺序不能反：旧名优先保证 0.1.5 一点不变；新名兜底让 0.1.7 / 0.3.0 能跑。
+ * 0.3.0 起图标又分成 `…OutlineRegular`（1px 描边）与 `…OutlineMedium`（1.3px 描边）两档，
+ * 原来的 `…Outline` 不再存在（2026-12-21 对 0.3.0-rc.4 的 `dsh-client-ui-primitives` 实测；
+ * 官方自己的界面里 Regular 用得最多）。
  */
 export const ICON_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
-  IconQuestion: ['IconQuestionOutline14', 'IconQuestionOutline'],
-  IconChevronDown: ['IconChevronDownOutline14', 'IconChevronDownOutline'],
-  IconChevronRight: ['IconChevronRightOutline14', 'IconChevronRightOutline'],
-  IconPersonalization: ['IconPersonalizationOutline16', 'IconPersonalizationOutline'],
+  IconQuestion: ['IconQuestionOutline14', 'IconQuestionOutline', 'IconQuestionOutlineRegular', 'IconQuestionOutlineMedium'],
+  IconChevronDown: ['IconChevronDownOutline14', 'IconChevronDownOutline', 'IconChevronDownOutlineRegular', 'IconChevronDownOutlineMedium'],
+  IconChevronRight: ['IconChevronRightOutline14', 'IconChevronRightOutline', 'IconChevronRightOutlineRegular', 'IconChevronRightOutlineMedium'],
+  IconPersonalization: ['IconPersonalizationOutline16', 'IconPersonalizationOutline', 'IconPersonalizationOutlineRegular', 'IconPersonalizationOutlineMedium'],
 }
 
 /** 能渲染的东西：函数组件或 `memo`/`forwardRef` 之类的对象。 */

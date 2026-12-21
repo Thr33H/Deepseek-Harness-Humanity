@@ -14,9 +14,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import SettingsFile from '@deepseek-ai/dsh-settings-file'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { callTool, mountNativeTools, mountSystemPrompt, settingsStub } from './helpers/dsh-services.mjs'
 import { CLEAN_ROOM_REASON, installExclusionGuard } from '../lib/exclusion-guard.js'
 import { createLog } from '../lib/log.js'
 import { IDENTITY_UPDATE_TOOL } from '../lib/persona/identity.js'
@@ -51,28 +49,15 @@ async function boot(projected) {
   const log = createLog(ctx, 'test')
   // 与 persona-tools 的 boot 同形态：实测三插件组合下 root ctx 才可见 `tools` 服务属性，
   // 单挂 ToolRuntime 时它永不出现（2026-09-25 探针实证）。
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(SettingsFile, { path: path.join(dir, 'settings.yml') })
-  await ctx.plugin(ToolRuntime, {})
-  for (let attempt = 0; attempt < 50 && ctx.tools === undefined; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 5))
-  }
-  if (projected !== undefined) {
-    ctx.provide('sessionProjections', { stateOf: (session) => projected(session) })
-  }
+  await mountSystemPrompt(ctx, projected)
+  ctx.provide('settings', settingsStub(path.join(dir, 'settings.yml')))
+  await mountNativeTools(ctx)
   for (const name of PERSONA_TOOLS) ctx.tools.register(stub(name))
   ctx.tools.register(stub('stub-platform-tool'))
   installExclusionGuard(ctx, log)
   await new Promise((resolve) => setTimeout(resolve, 0))
 
-  const callRaw = (agent, name) =>
-    ctx.tools.execute({
-      callId: `call-${name}`,
-      name,
-      arguments: {},
-      signal: new AbortController().signal,
-      ...(agent === undefined ? {} : { agent }),
-    })
+  const callRaw = (agent, name) => callTool(ctx, name, {}, agent)
 
   return {
     call: (agent) => callRaw(agent, SOUL_UPDATE_TOOL),

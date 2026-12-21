@@ -20,8 +20,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
-import ToolRuntime from '@deepseek-ai/dsh-tools'
+import { callTool, mountNativeTools, mountSystemPrompt } from './helpers/dsh-services.mjs'
 
 import { installDataPlane } from '../lib/data-plane.js'
 import { installIdentityStore, installSoulStore } from '../lib/persona/document.js'
@@ -40,7 +39,7 @@ import { createPlaneSettings, installPlaneSettings } from '../lib/plane-settings
 /** 等到某个工具真的出现在工具表里（最多 50 个宏任务）。 */
 async function waitForTool(ctx, name) {
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    if (ctx.tools.schemas().some((schema) => schema.name === name)) return
+    if (ctx.tools.getAll().some((schema) => schema.name === name)) return
     await new Promise((resolve) => setTimeout(resolve, 5))
   }
   throw new Error(`工具 ${name} 没有在预期时间内注册`)
@@ -51,8 +50,8 @@ async function boot(options = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), 'humanity-tools-'))
   const ctx = new Context()
   const log = createLog(ctx, 'test')
-  await ctx.plugin(SystemPrompt, {})
-  await ctx.plugin(ToolRuntime, {})
+  await mountSystemPrompt(ctx)
+  await mountNativeTools(ctx)
 
   // 两张卡住在自有数据面后面的文档表里：给一份内存表，其余走真实现。
   const values = new Map()
@@ -137,14 +136,7 @@ async function boot(options = {}) {
     tools,
     history,
     plane,
-    call: (name, args) =>
-      ctx.tools.execute({
-        callId: `call-${name}`,
-        name,
-        arguments: args,
-        signal: new AbortController().signal,
-        ...(options.agent === undefined ? {} : { agent: options.agent }),
-      }),
+    call: (name, args) => callTool(ctx, name, args, options.agent),
     textOf: (result) => result.content.map((block) => block.text ?? '').join('\n'),
     dispose: async () => {
       // 登记是进程级的：不摘除，下一条用例会继承这份已经失效的桥。
@@ -285,12 +277,12 @@ test('生日写不进去：出生照常，结果里说清"没记上"', async () 
 test('出生前只注册 humanity_init（更新工具整批下线，模型看不见就不会模仿）', async () => {
   const harness = await boot()
   try {
-    const names = harness.ctx.tools.schemas().map((schema) => schema.name)
+    const names = harness.ctx.tools.getAll().map((schema) => schema.name)
     assert.ok(names.includes(INIT_TOOL), '未出生时必须有 init')
     for (const name of [SOUL_UPDATE_TOOL, SOUL_PROFILE_TOOL, IDENTITY_UPDATE_TOOL]) {
       assert.equal(names.includes(name), false, `未出生时不该有 ${name}`)
     }
-    const init = harness.ctx.tools.schemas().find((schema) => schema.name === INIT_TOOL)
+    const init = harness.ctx.tools.getAll().find((schema) => schema.name === INIT_TOOL)
     // 参数 schema 是模型可见的部分：两张卡的固定字段名都要在里面。
     for (const key of ['姓名', '人格偏好', '主语言', '名字', '生日']) {
       assert.ok(JSON.stringify(init.parameters).includes(key), `init 的参数说明里缺少「${key}」`)
@@ -303,7 +295,7 @@ test('出生前只注册 humanity_init（更新工具整批下线，模型看不
 test('出生之后 init 整个下线，换成三个日常工具', async () => {
   const harness = await bootBorn()
   try {
-    const names = harness.ctx.tools.schemas().map((schema) => schema.name)
+    const names = harness.ctx.tools.getAll().map((schema) => schema.name)
     assert.equal(names.includes(INIT_TOOL), false, '封存之后 init 必须从工具表消失')
     for (const name of [SOUL_UPDATE_TOOL, SOUL_PROFILE_TOOL, IDENTITY_UPDATE_TOOL]) {
       assert.ok(names.includes(name), `出生之后必须有 ${name}`)

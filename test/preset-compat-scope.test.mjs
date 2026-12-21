@@ -15,7 +15,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
+import { mountSystemPrompt } from './helpers/dsh-services.mjs'
 import { createLog } from '../lib/log.js'
 import { createCompatState, probeInjectionSurvived } from '../lib/preset-compat.js'
 import { installPersonaInjection } from '../lib/persona/prompt.js'
@@ -28,7 +28,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
  */
 async function boot(options = {}) {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
+  await mountSystemPrompt(ctx)
   // 我们的段：全局层（真实插件就是这么注册的）。
   ctx.inject(['systemPrompt'], (s) => {
     s.systemPrompt.section({ name: 'humanity:persona', order: 10, text: '人格' })
@@ -94,7 +94,7 @@ test('带 scope 的探测：极简模式判为 blocked，标准模式判为正�
 
 test('注入接线：首次主 Agent 装配会用该 agent 作用域触发探测，并在完成后回调', async () => {
   const ctx = new Context()
-  await ctx.plugin(SystemPrompt, {})
+  await mountSystemPrompt(ctx)
   const agent = { id: 'agent-probe-1' }
   const scope = createScope(ctx, agent)
   scope.ctx.inject(['systemPrompt'], (s) => {

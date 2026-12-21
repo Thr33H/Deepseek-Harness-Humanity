@@ -3,7 +3,7 @@
 > **Written by AI** (as **澄** / Cheng) — code, tests and docs were produced by an AI assistant; requirements, decisions and acceptance belong to the repository owner.
 
 [![license](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![DSH](https://img.shields.io/badge/DSH-0.1.5--rc.2%20%7C%200.2.0--rc.2-4B6BFB.svg)](https://github.com/deepseek-ai/deepseek-harness)
+[![DSH](https://img.shields.io/badge/DSH-0.1.5--rc.2%20%7C%200.2.0--rc.2%20%7C%200.2.2--rc.3%20%7C%200.3.0--rc.3-4B6BFB.svg)](https://github.com/deepseek-ai/deepseek-harness)
 [![node](https://img.shields.io/badge/node-%3E%3D22-339933.svg)](https://nodejs.org/)
 
 English | [简体中文](README.md)
@@ -29,7 +29,7 @@ effective immediately), registered in DSH's own settings service — search for 
 
 ## Requirements
 
-- [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh) `0.1.5-rc.2`…0.1.x, or `0.2.0-rc.2`…0.2.x (see Compatibility)
+- [dsh](https://www.npmjs.com/package/@deepseek-ai/dsh) `0.1.5-rc.2`…0.1.x, `0.2.0-rc.2`…0.2.x, or `0.3.0-rc.3`…0.3.x (see Compatibility)
 - Node **>= 22**
 - [pnpm](https://pnpm.io/) when installing from source
 
@@ -117,7 +117,7 @@ Her spend comes from the places where she herself calls the model, and both are 
 
 The machine-readable criterion is this package's `peerDependencies` (six official seams share one range):
 
-`^0.1.5-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.3`
+`^0.1.5-rc.2 || ^0.2.0-rc.2 || ^0.2.2-rc.3 || ^0.3.0-rc.3`
 
 A DSH outside that range **refuses to mount the whole bundle at startup** (persona disappears from the
 prompt, the workbench page and the `remember`/`recall` tools vanish — **no data is harmed**).
@@ -125,7 +125,8 @@ prompt, the workbench page and the `remember`/`recall` tools vanish — **no dat
 What that means in practice:
 
 - stable releases of 0.1.x from `0.1.5-rc.2` up, and of 0.2.x from `0.2.0-rc.2` up — covered;
-- pre-releases of `0.2.2-rc.3` and later — covered, and that is the line production runs on;
+- pre-releases of `0.2.2-rc.3` and later — covered (the 0.2 line production ran on);
+- pre-releases of `0.3.0-rc.3` and later — covered, and that is the current line (verified on the TEST container at 0.3.0-rc.3; `pnpm verify` is green on 0.3.0-rc.4);
 - other pre-releases (`0.1.6-rc.*`, `0.1.7-rc.*`, `0.2.1-rc.*`, `0.2.2-rc.1`–`0.2.2-rc.2`) — **not**
   covered, because semver matches a pre-release only against its own version segment; add that segment
   to the range explicitly if you need one.
