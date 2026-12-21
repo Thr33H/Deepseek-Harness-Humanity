@@ -18,6 +18,38 @@
 >   就是 `0.1.9` —— 与其让工具**静默改名**，不如**发布前就把 `version` 写成 `0.1.9`**。
 >   **`0.1.9` 该号一旦发出永久占用、不可覆盖**，所以这一步必须在发布前定死。
 
+## 0.3.0-rc.4/0.12.0 — 2026-12-21（适配 DSH 0.3 / 3.x）
+
+### 加
+
+- **支持 DSH 0.3.0-rc.3 / 0.3.0-rc.4（3.x）**。peer 范围加上 `^0.3.0-rc.3`；devDependencies 换到 0.3.0-rc.4，
+  客户端依赖跟随 3.x 升到 React 19（`react` / `react-dom` ^19.3.1，`@types/react` ~19.3），
+  `zod` 钉死在 4.6.6（与官方包同一份，避免两份 zod 类型打架），`@deepseek-ai/schemastery` 升到 ^3.20.1。
+- **工具可见性改走根注册表**（`evolution/capabilities.ts`）：3.x 删了 `definitions()/resolve()/executable()`，
+  改读 `ctx.tools.getAll(agent)`；老版本仍走老接口（运行时按能力探测，不按版本号猜）。
+- **会话预设优先走新投影读法**（`agent-scope.ts`）：3.x 推荐
+  `sessionProjections.getProjections(session, ['agentPreset'])`，已弃用的 `stateOf()` 退为兜底。
+- **预设里的 Office 行按安装解析**（`presets.ts`）：3.x 把 `@deepseek-ai/dsh-tool-office` 改名为
+  `@deepseek-ai/dsh-tool-document`（行 id `tool-document`）——从正在运行的 dsh 入口解析哪个包在、选哪个；
+  老版本继续用 `tool-office`。
+- **客户端图标候选补 3.x 的名字**：`dsh-client-ui-primitives` 0.3.0 起把图标分成 `…OutlineRegular` /
+  `…OutlineMedium`（旧的 `…Outline` 没有了）。
+
+### 修
+
+- **测试夹具跟上 3.x 的服务依赖**：`SystemPrompt` 现在要 `sessionProjections`、`ToolRuntime` 要 `systemPrompt`、
+  工具执行要有选中的根注册表（`@deepseek-ai/dsh-tool-registry-native`）；`dsh-settings-file` 包已不存在，
+  settings 改用满足存在性的最小替身（插件只拿它当"该挂开关了"的时机信号）。
+  工具 API 的 `schemas()` / 单条 `execute()` 改成 `getAll()` / 批次 `execute()`。
+- **`pnpm-workspace.yaml`** 明确不放行 `koffi` 的安装脚本（`dsh-tool-document` 的传递依赖，测试只解析包名用得到）。
+
+### 验
+
+- `pnpm verify`（build + typecheck + 全量测试）在 DSH 0.3.0-rc.4 依赖下 833/833 全绿。
+- TEST 容器（DSH 0.3.0-rc.3）：`dsh plugin --profile web add` 安装 → 重启 → 数据面
+  `POST /api/humanity/describe` 返回 6 个命名空间；`agentPresets/list` 里 `humanity` 是默认预设且无 broken 诊断；
+  客户端 bundle 进 `__DSH_BOOT__`，`/plugins/??deepseek-harness-humanity/client.js` 200。
+
 ## 0.2.2-rc.5/0.11.23 — 2026-12-09（聊着聊着别插话 + 一周的清理）
 
 ### 修
