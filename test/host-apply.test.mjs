@@ -191,6 +191,28 @@ async function boot(config) {
   )
   // 命名空间挂上 ≠ 存储可用：写入要落到文档表，存储没就绪时数据面会明确拒绝。
   await waitForStoragePayload(path.join(dir, 'storages'))
+  /**
+   * 看到安装标记 ≠ 文档句柄已就绪。
+   *
+   * `waitForStoragePayload` 认的是磁盘上的标记，而落盘链在 `rename` 之后还有一次目录 fsync，
+   * 之后 `onReady` 才把 `state.store` 交给各模块。全量并行跑 `node --test` 时轮询会先读到标记，
+   * 紧接着的第一次写入就被"存储未就绪"拒绝（2026-12-21 多次复现：`plane.update` / `replace`
+   * 偶发 `DataPlaneRejected`）。所以再等一次真实写入成功——探针写的是空覆盖层 `{}`，
+   * 不改变任何字段的解析结果（base 层照旧生效），只确认写路径可用。
+   */
+  const plane = ctx.get(DATA_PLANE_NAMESPACE)
+  await waitFor(
+    async () => {
+      try {
+        await plane.update(SETTINGS_NAMESPACE, {}, undefined)
+        return true
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('存储未就绪')) return false
+        throw error
+      }
+    },
+    '存储就绪（首次写入可落盘）',
+  )
   return {
     ctx,
     dir,
